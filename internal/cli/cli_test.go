@@ -63,6 +63,30 @@ func TestRun(t *testing.T) {
 			wantStderr: `unknown command "frobnicate"`,
 		},
 		{
+			name:       "bare file runs diagnose",
+			args:       []string{validHAR},
+			wantCode:   ExitFail, // empty capture: HAR001 fails
+			wantStdout: "Result: 1 failure",
+		},
+		{
+			name:       "bare file accepts diagnose flags",
+			args:       []string{validHAR, "--format", "json"},
+			wantCode:   ExitFail,
+			wantStdout: `"rule_id": "HAR001"`,
+		},
+		{
+			name:       "bare file that does not exist",
+			args:       []string{"no-such-file.har"},
+			wantCode:   ExitUsage,
+			wantStderr: "no-such-file.har: file not found",
+		},
+		{
+			name:       "mistyped command before a file",
+			args:       []string{"diagnos", validHAR},
+			wantCode:   ExitUsage,
+			wantStderr: `unknown command "diagnos"`,
+		},
+		{
 			name:       "diagnose missing file arg",
 			args:       []string{"diagnose"},
 			wantCode:   ExitUsage,
@@ -245,6 +269,31 @@ func TestRun(t *testing.T) {
 			checkStream(t, "stdout", stdout.String(), tt.wantStdout)
 			checkStream(t, "stderr", stderr.String(), tt.wantStderr)
 		})
+	}
+}
+
+func TestLooksLikeFile(t *testing.T) {
+	tests := []struct {
+		arg  string
+		want bool
+	}{
+		{"login.har", true},
+		{"LOGIN.HAR", true},
+		{"my login.har", true},
+		{"./login.json", true},
+		{"captures/login", true},
+		{`C:\captures\login.json`, true},
+		{"login.json", false}, // no .har and no slash: could be anything
+		{"diagnos", false},
+		{"har", false},
+		{"", false},
+		{"--idp-cert=/tmp/idp.pem", false}, // a flag, despite the slashes
+		{"-weird.har", false},
+	}
+	for _, tt := range tests {
+		if got := looksLikeFile(tt.arg); got != tt.want {
+			t.Errorf("looksLikeFile(%q) = %v, want %v", tt.arg, got, tt.want)
+		}
 	}
 }
 

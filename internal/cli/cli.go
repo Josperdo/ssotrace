@@ -46,6 +46,7 @@ type BuildInfo struct {
 const usageText = `ssotrace diagnoses failed SSO logins from a HAR file and redacts it so it is safe to share.
 
 Usage:
+  ssotrace <file.har>             same as: ssotrace diagnose <file.har>
   ssotrace diagnose <file.har> [--format text|json|markdown] [--no-color] [--max-size SIZE]
                     [--clock-skew DURATION] [--idp-cert FILE] [--sp-entity-id ID]
                     [--jwks FILE] [--fetch-jwks URL]
@@ -99,8 +100,26 @@ func Run(args []string, stdout, stderr io.Writer, info BuildInfo) int {
 	case "scan":
 		return runScan(rest, stdout, stderr, info)
 	default:
+		if looksLikeFile(cmd) {
+			return runDiagnose(args, stdout, stderr, info)
+		}
 		return usageError(stderr, fmt.Sprintf("unknown command %q", cmd))
 	}
+}
+
+// looksLikeFile reports whether arg, typed where a command goes, was meant as
+// a HAR file, so that `ssotrace login.har` can mean `ssotrace diagnose login.har`.
+//
+// It judges only the spelling and never checks the disk. That way a mistyped
+// file name gets "file not found" instead of "unknown command", and the same
+// command line means the same thing in every directory.
+func looksLikeFile(arg string) bool {
+	// A flag can contain a path (--idp-cert=/tmp/idp.pem) but is not one.
+	if strings.HasPrefix(arg, "-") {
+		return false
+	}
+	// Both separators count on every OS: no command name contains either.
+	return strings.EqualFold(filepath.Ext(arg), ".har") || strings.ContainsAny(arg, `/\`)
 }
 
 func runDiagnose(args []string, stdout, stderr io.Writer, info BuildInfo) int {

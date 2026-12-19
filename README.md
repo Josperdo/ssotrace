@@ -44,7 +44,7 @@ Capture the failing sign-in: open the browser's developer tools, go to the **Net
 
 ```sh
 # 1. Why did the login fail?
-ssotrace diagnose login.har
+ssotrace login.har
 
 # 2. What secrets does this file hold?
 ssotrace scan login.har
@@ -53,11 +53,12 @@ ssotrace scan login.har
 ssotrace redact login.har -o login.redacted.har
 ```
 
-`diagnose` exits `1` when it finds a failure, so it also works in scripts and CI. Add `--format markdown` to paste the result into a ticket.
+`ssotrace login.har` is short for `ssotrace diagnose login.har`. It exits `1` when it finds a failure, so it also works in scripts and CI. Add `--format markdown` to paste the result into a ticket.
 
 ## Usage
 
 ```
+ssotrace <file.har>             same as: ssotrace diagnose <file.har>
 ssotrace diagnose <file.har> [--format text|json|markdown] [--no-color] [--max-size SIZE]
                   [--clock-skew DURATION] [--idp-cert FILE] [--sp-entity-id ID]
                   [--jwks FILE] [--fetch-jwks URL]
