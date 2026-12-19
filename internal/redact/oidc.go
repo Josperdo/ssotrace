@@ -6,6 +6,7 @@ import (
 
 	"github.com/Josperdo/ssotrace/internal/diagnose"
 	"github.com/Josperdo/ssotrace/internal/har"
+	"github.com/Josperdo/ssotrace/internal/oidc"
 )
 
 // tokenResponseKeys mark a JSON body as an OAuth token endpoint response.
@@ -38,6 +39,48 @@ func (r *redactor) tokenResponse(c *har.Content) (string, bool) {
 	if json.Unmarshal(raw, &in) != nil {
 		return "", false
 	}
+	return r.tokenFields(in)
+}
+
+// tokenCallBody redacts the answer to a token request. stub is what the
+// general body rules made of it. Two things differ from other bodies:
+//
+//   - A readable answer is kept even when its content type is not JSON,
+//     because diagnosis reads it whatever the type says.
+//   - An unreadable answer leaves a fixed marker, not an empty body. Empty
+//     means "the browser did not save it", a different diagnosis (OIDC012)
+//     from "it was damaged" (OIDC010).
+func (r *redactor) tokenCallBody(c *har.Content, stub string) string {
+	if c.Text == "" {
+		return stub
+	}
+	raw, err := c.Bytes()
+	if err == nil {
+		// The same parser diagnosis uses decides what counts as readable.
+		_, err = oidc.ParseTokenResponse(raw)
+	}
+	if err != nil {
+		marker := "[ssotrace: unreadable token response removed by redaction"
+		if codes := diagnose.ErrorCodesInBody(c); len(codes) > 0 {
+			marker += "; IdP error codes: " + diagnose.FormatBodyCodes(codes)
+		}
+		return marker + "]"
+	}
+	var in map[string]any
+	if json.Unmarshal(raw, &in) == nil {
+		if text, ok := r.tokenFields(in); ok {
+			return text
+		}
+	}
+	if stub == "" {
+		return "[ssotrace: token response without tokens removed by redaction]"
+	}
+	return stub
+}
+
+// tokenFields rebuilds a token response from the allowlist described at
+// tokenResponse. It reports false if in is not a token response.
+func (r *redactor) tokenFields(in map[string]any) (string, bool) {
 	if !isTokenResponse(in) {
 		return "", false
 	}
@@ -45,6 +88,10 @@ func (r *redactor) tokenResponse(c *har.Content) (string, bool) {
 	out := map[string]any{}
 	for k, v := range in {
 		s, isString := v.(string)
+		if isString && s == "" {
+			// A marker here would claim a value that was never there.
+			continue
+		}
 		switch k {
 		case "id_token", "access_token":
 			if isString {

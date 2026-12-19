@@ -94,13 +94,18 @@ func (r *redactor) entry(e *har.Entry) har.Entry {
 	// Dropped on purpose: serverIPAddress (internal addresses), connection,
 	// pageref (pages are not kept: their titles are URLs), and comment
 	// (free text from whoever exported the file).
-	return har.Entry{
+	out := har.Entry{
 		StartedDateTime: r.scrub(e.StartedDateTime),
 		Time:            e.Time,
 		Timings:         e.Timings,
 		Request:         r.request(&e.Request),
 		Response:        r.response(&e.Response),
 	}
+	// grant_type is what marks a token request in package flow too.
+	if _, ok := e.Request.FormParam("grant_type"); ok && !r.keepBodies {
+		out.Response.Content.Text = r.tokenCallBody(&e.Response.Content, out.Response.Content.Text)
+	}
+	return out
 }
 
 func (r *redactor) request(q *har.Request) har.Request {

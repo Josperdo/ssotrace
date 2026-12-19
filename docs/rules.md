@@ -434,3 +434,44 @@ Common causes:
 
 How to fix:
 Fetch the identity provider's current key set from its `jwks_uri` (listed in `{issuer}/.well-known/openid-configuration`; for Keycloak, `{issuer}/protocol/openid-connect/certs`). If the signature is still invalid, treat the token as forged.
+
+### OIDC010 — Token could not be read
+Severity: FAIL (INFO for an encrypted ID token)
+
+What it means:
+An ID token, or the answer to a successful token request, is in the capture but could not be decoded, so no other rule could check it. A token response that contains neither an `access_token` nor an `id_token` is reported here too. The finding shows where the token arrived and which decoding step failed, never its content. An encrypted ID token (a JWE, five segments) is INFO: only the application holds the key, so it is unreadable by design.
+
+Common causes:
+- The file was edited, or another sanitizer or redaction tool replaced the token.
+- A proxy or gateway answered instead of the identity provider.
+
+How to fix:
+Export the HAR again directly from the browser and run ssotrace on that original file. If the token is still unreadable, check the identity provider and anything in front of it.
+
+### OIDC011 — Sign-in request was never answered
+Severity: WARN (INFO when the answer could be invisible)
+
+What it means:
+The browser sent an authorization request, but the capture has no callback to the application. A request the identity provider rejected with an HTTP error is OIDC001 instead. When the same request (same `state`) was sent more than once, only the last one is judged. It is INFO when the request asks for the answer in the URL fragment or a script message (`response_mode=fragment` or `web_message`, or a `response_type` that returns tokens), because a HAR does not always record those.
+
+Common causes:
+- The user stopped at the sign-in page, or could not get past it.
+- The identity provider showed an error page with a normal HTTP status.
+- Recording stopped before the sign-in finished.
+
+How to fix:
+Look for an error message in the identity provider's pages after this request. If the user did sign in, capture again and keep recording until the application shows its error.
+
+### OIDC012 — Token step not visible
+Severity: INFO
+
+What it means:
+The application received an authorization code, but the capture does not show the tokens it was exchanged for, so ssotrace checked the sign-in only up to that point. Either no token request appears at all, or it succeeded and the HAR has no body for the answer.
+
+Common causes:
+- The application's server redeems the code, so the call never passes through the browser. This is normal.
+- The browser did not save the response body when exporting.
+- A browser app stopped before redeeming the code.
+
+How to fix:
+If the sign-in fails, check the application's server logs for the token request, or the browser's console for a browser app. If the body is missing, capture and export again with response content.

@@ -252,6 +252,27 @@ func TestRedactionPreservesOIDCDiagnosis(t *testing.T) {
 		"code already used": {edit: func(o *testutil.OIDCLoginOptions) {
 			o.TokenStatus, o.TokenBody = 400, `{"error":"invalid_grant","error_description":"Code not valid"}`
 		}},
+		"token response is garbage":                    {edit: func(o *testutil.OIDCLoginOptions) { o.TokenBody = `not json` }},
+		"token response is an unrelated JSON object":   {edit: func(o *testutil.OIDCLoginOptions) { o.TokenBody = `{"hello":"world"}` }},
+		"token response has a field of the wrong type": {edit: func(o *testutil.OIDCLoginOptions) { o.TokenBody = `{"access_token":"opaque-at-0123456789","scope":5}` }},
+		"id token is garbage": {edit: func(o *testutil.OIDCLoginOptions) {
+			o.TokenBody = `{"access_token":"opaque-at-0123456789","id_token":"not-a-jwt"}`
+		}},
+		"id token is encrypted": {edit: func(o *testutil.OIDCLoginOptions) {
+			o.TokenBody = `{"access_token":"opaque-at-0123456789","id_token":"aaaa.bbbb.cccc.dddd.eeee"}`
+		}},
+		"id token is empty": {edit: func(o *testutil.OIDCLoginOptions) {
+			o.TokenBody = `{"access_token":"opaque-at-0123456789","id_token":""}`
+		}},
+		"access token is empty": {edit: func(o *testutil.OIDCLoginOptions) { o.TokenBody = `{"access_token":"","token_type":"Bearer"}` }},
+		"token response is not labeled JSON": {har: func(h *har.HAR) {
+			h.Log.Entries[len(h.Log.Entries)-1].Response.Content.MimeType = "text/plain"
+		}},
+		"token response not saved": {har: func(h *har.HAR) {
+			h.Log.Entries[len(h.Log.Entries)-1].Response.Content = har.Content{}
+		}},
+		"token step not visible": {har: func(h *har.HAR) { h.Log.Entries = h.Log.Entries[:2] }},
+		"never answered":         {har: func(h *har.HAR) { h.Log.Entries = h.Log.Entries[:1] }},
 		"redirect_uri not registered": {har: func(h *har.HAR) {
 			e := h.Log.Entries[0]
 			e.Response.Status = 400

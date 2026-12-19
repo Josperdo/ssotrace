@@ -3,7 +3,10 @@ package redact
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strings"
+
+	"github.com/Josperdo/ssotrace/internal/oidc"
 )
 
 // jwtKeepClaims are claims that explain why a token was rejected (wrong
@@ -27,12 +30,17 @@ var jwtKeepHeader = map[string]bool{"alg": true, "typ": true, "kid": true}
 // still three dot-separated segments, so tools recognize it as a JWT, but
 // its signature segment is a marker and it can never verify. A value that
 // is not a readable JWT is replaced entirely (opaque tokens are secrets
-// with nothing diagnostic to keep).
+// with nothing diagnostic to keep). An encrypted JWT keeps only its five-part
+// shape, so diagnosis can still tell "encrypted" from "damaged".
 func (r *redactor) jwt(v string) string {
-	parts := strings.Split(v, ".")
-	if len(parts) != 3 {
+	// The parser diagnosis uses decides what is readable, so a token cannot
+	// become readable, or unreadable, by being redacted.
+	if _, err := oidc.Parse(v); errors.Is(err, oidc.ErrEncrypted) {
+		return encryptedJWTMarker
+	} else if err != nil {
 		return Redacted
 	}
+	parts := strings.Split(v, ".")
 	header, ok1 := r.jwtSegment(parts[0], jwtKeepHeader, nil)
 	payload, ok2 := r.jwtSegment(parts[1], jwtKeepClaims, jwtMaskClaims)
 	if !ok1 || !ok2 {
@@ -44,7 +52,7 @@ func (r *redactor) jwt(v string) string {
 // jwtSegment decodes one base64url JSON segment, keeps only allowed keys
 // (masking those in mask), and re-encodes it.
 func (r *redactor) jwtSegment(seg string, keep, mask map[string]bool) (string, bool) {
-	raw, err := base64.RawURLEncoding.DecodeString(seg)
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(seg, "="))
 	if err != nil {
 		return "", false
 	}

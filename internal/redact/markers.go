@@ -34,6 +34,10 @@ const (
 	// jwtSigMarker replaces a JWT's signature segment.
 	jwtSigMarker = oidc.RedactedSignature
 
+	// encryptedJWTMarker replaces an encrypted JWT (JWE). Five dot-separated
+	// parts are what make it recognizable as one.
+	encryptedJWTMarker = Redacted + "." + Redacted + "." + Redacted + "." + Redacted + "." + Redacted
+
 	// redirectURIMarker stands in for an IdP's own words about a rejected
 	// redirect_uri. It is a fixed string, never the IdP's text, because that
 	// text can quote the URI with a code or token in it. OIDC003 recognizes
