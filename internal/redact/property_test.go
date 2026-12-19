@@ -117,6 +117,12 @@ func TestRedactionPreservesDiagnosis(t *testing.T) {
 		return []har.Entry{page, cb}
 	}
 
+	post := func(form url.Values) func(*testing.T) []har.Entry {
+		return func(*testing.T) []har.Entry {
+			return []har.Entry{testutil.PostFormEntry("https://app.example.com/endpoint", form, ref.Add(2*time.Second), 200)}
+		}
+	}
+
 	scenarios := map[string]scenario{
 		"clean sp-initiated login": {},
 		"unsigned assertion":       {resp: func(o *testutil.ResponseOptions) { o.SignAssertion = false }},
@@ -146,6 +152,10 @@ func TestRedactionPreservesDiagnosis(t *testing.T) {
 		"nameid format mismatch": {req: func(o *testutil.AuthnRequestOptions) { o.NameIDFormat = testutil.NameIDPersistent }},
 		"redirect loop":          {noRequest: true, noResponse: true, extra: loop},
 		"idp error codes":        {extra: errorPages},
+		"unreadable response":    {noResponse: true, extra: post(url.Values{"SAMLResponse": {"not-a-saml-message"}})},
+		"artifact answer":        {noResponse: true, extra: post(url.Values{"SAMLart": {"AAQAAMFbLinlXaCM"}})},
+		"token refresh only": {noRequest: true, noResponse: true,
+			extra: post(url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"synthetic-refresh-token"}})},
 	}
 
 	names := make([]string, 0, len(scenarios))

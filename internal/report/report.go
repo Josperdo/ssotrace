@@ -116,7 +116,7 @@ func flowTitle(i int, f *flow.SAMLFlow) string {
 	case f.Request == nil:
 		kind = "response to an uncaptured request"
 	case f.Response == nil:
-		kind = "no response"
+		kind = "no readable response"
 	}
 	first := f.Request
 	if first == nil {

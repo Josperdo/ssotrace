@@ -3,12 +3,15 @@ package diagnose
 import (
 	"fmt"
 	"strconv"
+
+	"github.com/Josperdo/ssotrace/internal/flow"
 )
 
 // correlation is SAML005: does every AuthnRequest get an answer, and does
-// every Response answer a request? It reports three situations:
+// every Response answer a request? It reports these situations:
 //
-//   - a request with no Response: the login stopped at the IdP;
+//   - a request with no Response: the login stopped at the IdP, or the
+//     answer is there but cannot be read;
 //   - a Response naming a request ID the capture does not contain;
 //   - an IdP-initiated Response (no InResponseTo), which is informational.
 type correlation struct{}
@@ -28,6 +31,12 @@ func (correlation) Check(ctx Context) []Finding {
 			paired++
 
 		case f.Request != nil:
+			// An HTTP error means the IdP refused this request, so a later
+			// answer cannot belong to it.
+			if m := uncheckableAnswer(ctx, f.Request.Entry); m != nil && f.Request.HTTPStatus < 400 {
+				out = append(out, answerNotChecked(i, f.Request, m))
+				continue
+			}
 			out = append(out, unansweredRequest(i, f.Request.HTTPStatus, where(f.Request)))
 
 		case f.IDPInitiated:
@@ -67,6 +76,45 @@ func (correlation) Check(ctx Context) []Finding {
 			fmt.Sprintf("Matched %s to the AuthnRequest each one answers.", plural(paired, "SAML response")))}
 	}
 	return out
+}
+
+// uncheckableAnswer returns the first answer after entry that ssotrace
+// cannot look inside: a SAMLResponse that did not decode, or an artifact.
+func uncheckableAnswer(ctx Context, entry int) *flow.SAMLMessage {
+	for i := range ctx.SAML.Other {
+		m := &ctx.SAML.Other[i]
+		if m.Entry <= entry {
+			continue
+		}
+		if m.Binding == flow.BindingArtifact || (m.Param == "SAMLResponse" && m.Error != "") {
+			return m
+		}
+	}
+	return nil
+}
+
+// answerNotChecked reports a request followed by an uncheckable answer. It
+// says "probably" because InResponseTo, which would prove the pairing, is
+// inside the message ssotrace cannot read.
+func answerNotChecked(flowIdx int, req, ans *flow.SAMLMessage) Finding {
+	f := Finding{
+		RuleID:   "SAML005",
+		Flow:     flowRef(flowIdx),
+		Severity: Warn,
+		Title:    "The answer to this request could not be checked",
+		Detail:   "A SAMLResponse followed this request and is probably its answer, but it could not be decoded, so this login was not checked.",
+		Fix:      "See SAML015 for why the message could not be read and how to capture it again.",
+		Evidence: []Evidence{
+			{Label: "AuthnRequest", Value: where(req)},
+			{Label: "Probable answer", Value: where(ans)},
+		},
+	}
+	if ans.Binding == flow.BindingArtifact {
+		f.Detail = "A SAML artifact followed this request and is probably its answer. An artifact is only a reference: " +
+			"the application fetches the real Response from the IdP directly, so it is not in the capture and this login was not checked."
+		f.Fix = "Check the application's own SAML logs for the Response. To diagnose it from a HAR, switch the application to the HTTP-POST binding and capture again."
+	}
+	return f
 }
 
 // unansweredRequest reports an AuthnRequest that never got a Response. The

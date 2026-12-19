@@ -46,7 +46,7 @@ The IdP addressed this assertion to a different SP (Audience) than the one that 
 
 **Fix:** If the SP rejects it, allow IdP-initiated SSO in the SP or start the login from the application.
 
-### SAML login 3 · no response · app.example.org · 2026-01-15 10:02:00 UTC
+### SAML login 3 · no readable response · app.example.org · 2026-01-15 10:02:00 UTC
 
 #### ❌ FAIL · SAML005 · IdP rejected the login request
 

@@ -27,7 +27,7 @@
           [1m→ [0mIf the SP rejects it, allow IdP-initiated SSO in the SP or start the
             login from the application.
 
-[1mSAML login 3 · no response · app.example.org · 2026-01-15 10:02:00 UTC[0m
+[1mSAML login 3 · no readable response · app.example.org · 2026-01-15 10:02:00 UTC[0m
   [1;31m✗[0m [1;31mFAIL [0m [2mSAML005[0m  IdP rejected the login request
           The IdP answered the SP's AuthnRequest with an HTTP error and never
           sent a Response back.

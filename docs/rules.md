@@ -16,7 +16,7 @@ IDs are stable. A rule keeps its ID for life, and a removed rule's ID is never r
 
 | Severity | Meaning | Affects exit code |
 |----------|---------|-------------------|
-| `FAIL` | This breaks the login. | Yes: any FAIL makes ssotrace exit `1` |
+| `FAIL` | This breaks the login, or kept ssotrace from checking it. | Yes: any FAIL makes ssotrace exit `1` |
 | `WARN` | Works today but is risky, deprecated, or likely to break. | No |
 | `INFO` | Context that helps explain the flow. | No |
 | `PASS` | The check ran and found nothing wrong. | No |
@@ -90,6 +90,19 @@ The IdP refused the login and said why in its own terms.
 How to fix:
 Follow the fix shown for each code the knowledge base knows. For any other code, look it up in the identity provider's documentation, or search the IdP's sign-in logs for it at the time of the capture.
 
+### HAR005 — No login could be checked
+Severity: FAIL
+
+What it means:
+The file contains SSO traffic, but no login request or response that ssotrace can check, so nothing about the login was tested. ssotrace reports this as a failure so that "nothing was checked" is never mistaken for "nothing is wrong". A file with no SSO traffic at all is HAR001, and one whose SAML messages cannot be decoded is SAML015.
+
+Common causes:
+- The user was already signed in, so the capture holds only a logout or a token refresh.
+- The application uses the HTTP-Artifact binding. The browser carries only a reference (`SAMLart`), and the application fetches the real message from the IdP directly.
+
+How to fix:
+Sign out or use a private window, turn on "Preserve log", and capture the sign-in from the start. For the Artifact binding, check the application's own SAML logs, or switch the application to the HTTP-POST binding and capture again.
+
 ### SAML001 — IdP returned an error instead of a login
 Severity: FAIL
 
@@ -148,7 +161,7 @@ Severity: FAIL, WARN, or INFO depending on the case
 What it means:
 ssotrace pairs each AuthnRequest with the Response whose `InResponseTo` names its ID. This rule reports when that fails:
 - **FAIL:** an AuthnRequest got an HTTP error from the IdP and no Response.
-- **WARN:** an AuthnRequest got no Response at all, or a Response answers a request that is not in the capture.
+- **WARN:** an AuthnRequest got no Response at all, its probable answer could not be checked (an unreadable Response or an artifact), or a Response answers a request that is not in the capture.
 - **INFO:** a Response has no `InResponseTo`, meaning the login was IdP-initiated.
 
 Common causes:
@@ -276,6 +289,21 @@ Common causes:
 
 How to fix:
 Treat an unexpected case as suspicious and find where the Response was modified. Make sure the SP accepts exactly one assertion and reads only the one its signature check validated.
+
+### SAML015 — SAML message could not be read
+Severity: FAIL
+
+What it means:
+A `SAMLRequest` or `SAMLResponse` is in the capture but could not be decoded, so no other rule could check it. The finding shows where each message was sent and which decoding step failed (base64, DEFLATE, or XML), never its content.
+
+Common causes:
+- The file was edited, or another sanitizer or redaction tool replaced the message.
+- The message was cut off when the HAR was exported or copied.
+- The message is not SAML 2.0.
+- Rarely, the IdP or application really sent a damaged message.
+
+How to fix:
+Export the HAR again directly from the browser and run ssotrace on that original file. If the message is still unreadable, check the sender's logs: the IdP for a `SAMLResponse`, the application for a `SAMLRequest`.
 
 ### OIDC001 — Authorization server returned an error
 Severity: FAIL (INFO for a silent sign-in that needs the user)
