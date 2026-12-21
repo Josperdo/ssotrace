@@ -192,6 +192,11 @@ func runDiagnose(args []string, stdout, stderr io.Writer, info BuildInfo) int {
 		SAML:     ctx.SAML,
 		OIDC:     ctx.OIDC,
 	}
+	if *format == "text" {
+		// The same check scan and redact run, so the suggestion appears
+		// exactly when redact would change something.
+		rep.Secrets = len(redact.Scan(h))
+	}
 	switch *format {
 	case "json":
 		err = report.JSON(stdout, rep)

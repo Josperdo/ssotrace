@@ -62,8 +62,14 @@ func ScanText(w io.Writer, file string, leaks []redact.Leak, opts TextOptions) e
 	}
 
 	t.line("")
-	t.line(t.style(ansiBold, "→ ") + "Make a shareable copy with: ssotrace redact " + clean(file) + " (writes " + clean(redact.OutputName(file)) + ")")
+	t.line(t.style(ansiBold, "→ ") + redactHint(file))
 	return flush(bw, "scan")
+}
+
+// redactHint is the command that makes a shareable copy of file, and what
+// it writes. diagnose and scan both suggest it, in the same words.
+func redactHint(file string) string {
+	return "Make a shareable copy with: ssotrace redact " + clean(file) + " (writes " + clean(redact.OutputName(file)) + ")"
 }
 
 // ScanJSON writes scan results for scripts.

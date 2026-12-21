@@ -71,6 +71,10 @@ func Text(w io.Writer, r *Report, opts TextOptions) error {
 		result = t.style(ansiGreen, result)
 	}
 	t.line("Result: " + result)
+	if r.Secrets > 0 {
+		t.line("")
+		t.line(t.style(ansiBold, "→ ") + fmt.Sprintf("This file holds %s. ", plural(r.Secrets, "secret")) + redactHint(r.File))
+	}
 	if err := bw.Flush(); err != nil {
 		return fmt.Errorf("write text report: %w", err)
 	}

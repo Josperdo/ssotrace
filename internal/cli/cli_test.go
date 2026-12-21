@@ -522,7 +522,7 @@ func TestScanFindsSecrets(t *testing.T) {
 		t.Fatalf("exit %d, want %d (stderr %q)", code, ExitFail, stderr.String())
 	}
 	out := stdout.String()
-	for _, want := range []string{"secrets found", "SignatureValue", "NameID", "ssotrace redact login.har (writes login.redacted.har)"} {
+	for _, want := range []string{"secrets found", "SignatureValue", "NameID", "Make a shareable copy with: ssotrace redact login.har (writes login.redacted.har)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
@@ -663,6 +663,40 @@ func TestHelpListsEveryFlag(t *testing.T) {
 			if !strings.Contains(help.String(), flag+" ") {
 				t.Errorf("%s accepts %s, but its help does not list it", cmd, flag)
 			}
+		}
+	}
+}
+
+// TestDiagnoseSuggestsRedact: the text report suggests redacting only a file
+// that needs it, and the machine formats never carry the suggestion.
+func TestDiagnoseSuggestsRedact(t *testing.T) {
+	dir := t.TempDir()
+	login := testutil.NewSAMLLogin(t, testutil.DefaultAuthnRequestOptions(), testutil.DefaultResponseOptions())
+	raw := writeFile(t, dir, "login.har", string(testutil.MarshalHAR(t, login.HAR)))
+	if code := Run([]string{"redact", raw}, &bytes.Buffer{}, &bytes.Buffer{}, BuildInfo{}); code != ExitOK {
+		t.Fatalf("redact exit %d", code)
+	}
+	clean := filepath.Join(dir, "login.redacted.har")
+
+	const hint = "Make a shareable copy with: ssotrace redact login.har (writes login.redacted.har)"
+	tests := []struct {
+		args     []string
+		wantHint bool
+	}{
+		{[]string{raw}, true},
+		{[]string{clean}, false},
+		{[]string{raw, "--format", "json"}, false},
+		{[]string{raw, "--format", "markdown"}, false},
+	}
+	for _, tt := range tests {
+		var stdout bytes.Buffer
+		Run(tt.args, &stdout, &bytes.Buffer{}, BuildInfo{})
+		got := strings.Contains(stdout.String(), "shareable copy")
+		if got != tt.wantHint {
+			t.Errorf("%v: hint shown = %v, want %v\n%s", tt.args, got, tt.wantHint, stdout.String())
+		}
+		if got && !strings.Contains(stdout.String(), hint) {
+			t.Errorf("%v: hint does not read %q:\n%s", tt.args, hint, stdout.String())
 		}
 	}
 }

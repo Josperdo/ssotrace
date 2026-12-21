@@ -20,6 +20,11 @@ type Report struct {
 	Findings []diagnose.Finding
 	SAML     *flow.SAMLTrace
 	OIDC     *flow.OIDCTrace
+	// Secrets is how many secrets the leak scanner found in the capture.
+	// The text report uses it to say "redact before sharing" only when
+	// that is needed. Machine formats leave it out: scripts that care run
+	// scan, whose exit code says the same thing.
+	Secrets int
 }
 
 // Counts tallies findings by severity.
