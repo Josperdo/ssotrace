@@ -15,11 +15,11 @@ Set Theme "Catppuccin Mocha"
 # Put the freshly built binary on PATH and start in the demo folder,
 # off camera.
 Hide
-Type "export PATH=$PWD/bin:$PATH PS1='$ ' && cd testdata/demo && rm -f shareable.har && clear"
+Type "export PATH=$PWD/bin:$PATH PS1='$ ' && cd testdata/demo && rm -f broken-login.redacted.har && clear"
 Enter
 Show
 
-Type "ssotrace diagnose broken-login.har"
+Type "ssotrace broken-login.har"
 Sleep 400ms
 Enter
 Sleep 6s
@@ -35,5 +35,5 @@ Enter
 Sleep 4s
 
 Hide
-Type "rm -f shareable.har"
+Type "rm -f broken-login.redacted.har"
 Enter
