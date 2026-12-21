@@ -84,7 +84,7 @@ func TestRun(t *testing.T) {
 			name:       "mistyped command before a file",
 			args:       []string{"diagnos", validHAR},
 			wantCode:   ExitUsage,
-			wantStderr: `unknown command "diagnos"`,
+			wantStderr: `unknown command "diagnos" (did you mean "diagnose"?)`,
 		},
 		{
 			name:       "diagnose missing file arg",
@@ -287,6 +287,44 @@ func TestLooksLikeFile(t *testing.T) {
 	for _, tt := range tests {
 		if got := looksLikeFile(tt.arg); got != tt.want {
 			t.Errorf("looksLikeFile(%q) = %v, want %v", tt.arg, got, tt.want)
+		}
+	}
+}
+
+// TestUsageErrorsAreShort: a mistake gets the problem and a pointer to
+// help, not the full usage text, which would push the problem off screen.
+func TestUsageErrorsAreShort(t *testing.T) {
+	for _, args := range [][]string{{"frobnicate"}, {"diagnose"}, {"scan", "--format", "yaml", "x.har"}, {"redact", "--bogus"}} {
+		var stdout, stderr bytes.Buffer
+		if code := Run(args, &stdout, &stderr, BuildInfo{}); code != ExitUsage {
+			t.Errorf("%v: exit %d, want %d", args, code, ExitUsage)
+		}
+		lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+		if len(lines) != 2 || !strings.HasPrefix(lines[0], "ssotrace: ") || !strings.Contains(lines[1], "ssotrace help") {
+			t.Errorf("%v: stderr = %q, want the error and one help line", args, stderr.String())
+		}
+		if stdout.Len() != 0 {
+			t.Errorf("%v: wrote to stdout: %q", args, stdout.String())
+		}
+	}
+}
+
+func TestSuggestCommand(t *testing.T) {
+	tests := []struct{ typed, want string }{
+		{"diagnos", "diagnose"},
+		{"diagonse", "diagnose"}, //nolint:misspell // a deliberate typo: it is the input under test
+		{"Diagnose", "diagnose"},
+		{"redcat", "redact"},
+		{"scna", "scan"},
+		{"versoin", "version"}, //nolint:misspell // a deliberate typo: it is the input under test
+		{"hlep", "help"},
+		{"frobnicate", ""},
+		{"x", ""},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		if got := suggestCommand(tt.typed); got != tt.want {
+			t.Errorf("suggestCommand(%q) = %q, want %q", tt.typed, got, tt.want)
 		}
 	}
 }

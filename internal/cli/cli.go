@@ -106,7 +106,11 @@ func Run(args []string, stdout, stderr io.Writer, info BuildInfo) int {
 		if looksLikeFile(cmd) {
 			return runDiagnose(args, stdout, stderr, info)
 		}
-		return usageError(stderr, fmt.Sprintf("unknown command %q", cmd))
+		msg := fmt.Sprintf("unknown command %q", cmd)
+		if s := suggestCommand(cmd); s != "" {
+			msg += fmt.Sprintf(" (did you mean %q?)", s)
+		}
+		return usageError(stderr, msg)
 	}
 }
 
@@ -392,10 +396,52 @@ func samePath(a, b string) bool {
 	return absA == absB
 }
 
+// usageError reports a mistake in the command line: the problem, then one
+// line saying where to find help. The full usage text is left out on
+// purpose: printed after the error, it scrolls the error off the screen.
 func usageError(stderr io.Writer, msg string) int {
-	_, _ = fmt.Fprintf(stderr, "ssotrace: %s\n\n", msg)
-	writeUsage(stderr)
+	_, _ = fmt.Fprintf(stderr, "ssotrace: %s\nRun 'ssotrace help' to see every command and option.\n", msg)
 	return ExitUsage
+}
+
+// commands are the names Run dispatches on, for suggestions.
+var commands = []string{"diagnose", "redact", "scan", "version", "help"}
+
+// suggestCommand returns the command typed is most likely a typo of, or ""
+// if none is close. Two edits is enough to catch a dropped, extra, or
+// swapped letter without suggesting a real word that merely looks similar.
+func suggestCommand(typed string) string {
+	best, bestDist := "", 3
+	for _, c := range commands {
+		if d := editDistance(strings.ToLower(typed), c); d < bestDist {
+			best, bestDist = c, d
+		}
+	}
+	return best
+}
+
+// editDistance is the Levenshtein distance: the fewest single-character
+// insertions, deletions, or substitutions that turn a into b. It keeps one
+// row of the usual table at a time.
+func editDistance(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	row := make([]int, len(rb)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		diag := row[0] // the cell up and to the left
+		row[0] = i
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			next := min(row[j]+1, row[j-1]+1, diag+cost)
+			diag, row[j] = row[j], next
+		}
+	}
+	return row[len(rb)]
 }
 
 func writeUsage(w io.Writer) {
