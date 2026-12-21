@@ -165,10 +165,10 @@ func TestRun(t *testing.T) {
 			wantStderr: "-weird.har: file not found",
 		},
 		{
-			name:       "diagnose -h prints usage to stdout",
+			name:       "diagnose -h prints its own help to stdout",
 			args:       []string{"diagnose", "-h"},
 			wantCode:   ExitOK,
-			wantStdout: "Usage:",
+			wantStdout: "--clock-skew DURATION",
 		},
 		{
 			name:       "diagnose nonexistent file",
@@ -300,7 +300,8 @@ func TestUsageErrorsAreShort(t *testing.T) {
 			t.Errorf("%v: exit %d, want %d", args, code, ExitUsage)
 		}
 		lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
-		if len(lines) != 2 || !strings.HasPrefix(lines[0], "ssotrace: ") || !strings.Contains(lines[1], "ssotrace help") {
+		pointsToHelp := len(lines) == 2 && (strings.Contains(lines[1], "--help") || strings.Contains(lines[1], "ssotrace help"))
+		if len(lines) != 2 || !strings.HasPrefix(lines[0], "ssotrace: ") || !pointsToHelp {
 			t.Errorf("%v: stderr = %q, want the error and one help line", args, stderr.String())
 		}
 		if stdout.Len() != 0 {
@@ -601,5 +602,67 @@ func TestRedactEndToEnd(t *testing.T) {
 	// Never the input, even with --force.
 	if code, _, _ := run(in, "-o", in, "--force"); code != ExitUsage {
 		t.Errorf("redact onto the input: exit %d", code)
+	}
+}
+
+func TestHelpPages(t *testing.T) {
+	tests := []struct {
+		args []string
+		want []string // substrings of stdout
+	}{
+		{nil, []string{"ssotrace redact   <file.har>", "--help"}},
+		{[]string{"help"}, []string{"ssotrace scan     <file.har>"}},
+		{[]string{"help", "redact"}, []string{"ssotrace redact <file.har>", "--keep-bodies", "Examples:"}},
+		{[]string{"redact", "--help"}, []string{"ssotrace redact <file.har>", "-o FILE"}},
+		{[]string{"scan", "-h"}, []string{"ssotrace scan <file.har>", "text (default) or json"}},
+		{[]string{"diagnose", "--help"}, []string{"ssotrace <file.har> [options]", "--fetch-jwks URL"}},
+		{[]string{"help", "nonsense"}, []string{"Run 'ssotrace <command> --help'"}},
+	}
+	for _, tt := range tests {
+		var stdout, stderr bytes.Buffer
+		if code := Run(tt.args, &stdout, &stderr, BuildInfo{}); code != ExitOK || stderr.Len() != 0 {
+			t.Errorf("%v: exit %d, stderr %q", tt.args, code, stderr.String())
+		}
+		for _, w := range tt.want {
+			if !strings.Contains(stdout.String(), w) {
+				t.Errorf("%v: help does not contain %q:\n%s", tt.args, w, stdout.String())
+			}
+		}
+	}
+	// A page only lists options other pages do not get: scan has no -o.
+	var scan bytes.Buffer
+	Run([]string{"scan", "--help"}, &scan, &bytes.Buffer{}, BuildInfo{})
+	if strings.Contains(scan.String(), "-o FILE") || strings.Contains(scan.String(), "--clock-skew") {
+		t.Errorf("scan help lists options scan does not have:\n%s", scan.String())
+	}
+}
+
+// TestHelpListsEveryFlag: each flag a command accepts is on its help page,
+// and every option on a page is one the command accepts. It catches a flag
+// added in code but not in help, or the reverse.
+func TestHelpListsEveryFlag(t *testing.T) {
+	for cmd, p := range pages {
+		var help bytes.Buffer
+		Run([]string{cmd, "--help"}, &help, &bytes.Buffer{}, BuildInfo{})
+		for _, key := range p.options {
+			text, ok := options[key]
+			if !ok {
+				t.Errorf("%s: help lists unknown option %q", cmd, key)
+				continue
+			}
+			flag := strings.Fields(text)[0]
+			// An unknown flag is a usage error; a known one gets past
+			// parsing to the missing-file check (or needs a value).
+			var stderr bytes.Buffer
+			Run([]string{cmd, flag}, &bytes.Buffer{}, &stderr, BuildInfo{})
+			if strings.Contains(stderr.String(), "not defined") {
+				t.Errorf("%s --help lists %s, which %s does not accept", cmd, flag, cmd)
+			}
+		}
+		for _, flag := range acceptedFlags(cmd) {
+			if !strings.Contains(help.String(), flag+" ") {
+				t.Errorf("%s accepts %s, but its help does not list it", cmd, flag)
+			}
+		}
 	}
 }

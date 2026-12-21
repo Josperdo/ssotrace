@@ -43,55 +43,22 @@ type BuildInfo struct {
 	Date    string
 }
 
-const usageText = `ssotrace diagnoses failed SSO logins from a HAR file and redacts it so it is safe to share.
-
-Usage:
-  ssotrace <file.har>             same as: ssotrace diagnose <file.har>
-  ssotrace diagnose <file.har> [--format text|json|markdown] [--no-color] [--max-size SIZE]
-                    [--clock-skew DURATION] [--idp-cert FILE] [--sp-entity-id ID]
-                    [--jwks FILE] [--fetch-jwks URL]
-  ssotrace redact   <file.har> [-o out.har] [--force] [--keep-bodies] [--max-size SIZE]
-  ssotrace scan     <file.har> [--format text|json] [--no-color] [--max-size SIZE]
-  ssotrace version
-  ssotrace help
-
-Options:
-  -o FILE                  where redact writes; the default is <name>.redacted.har
-                           next to the input. An existing file is replaced only
-                           with --force
-  --format FORMAT          text (default), json for scripts, or markdown for tickets
-  --no-color               plain text output; colors are only used on a terminal,
-                           and NO_COLOR=1 also turns them off
-  --max-size SIZE          largest HAR file to read, e.g. 512MiB or 1GiB (default 256MiB)
-  --clock-skew DURATION    how far apart IdP and SP clocks may be before a time
-                           check fails, e.g. 90s or 5m (default 3m)
-  --idp-cert FILE          PEM file with the IdP signing certificate(s) you trust;
-                           without it, signatures prove integrity, not who signed
-  --sp-entity-id ID        the SP's entity ID, used to check the audience when the
-                           capture has no AuthnRequest (IdP-initiated logins)
-  --jwks FILE              JWK Set file with the IdP's public token signing keys,
-                           used to verify OIDC token signatures
-  --fetch-jwks URL         download the JWK Set from URL (the IdP's jwks_uri);
-                           the only network call ssotrace makes, and only when asked
-
-Exit codes:
-  0  no FAIL findings
-  1  at least one FAIL finding
-  2  usage or input error
-`
-
 // Run executes the subcommand named in args (os.Args[1:]) and returns the
 // process exit code.
 func Run(args []string, stdout, stderr io.Writer, info BuildInfo) int {
 	if len(args) == 0 {
-		writeUsage(stdout)
+		writeHelp(stdout, "")
 		return ExitOK
 	}
 
 	cmd, rest := args[0], args[1:]
 	switch cmd {
 	case "help", "-h", "-help", "--help":
-		writeUsage(stdout)
+		topic := ""
+		if len(rest) > 0 {
+			topic = rest[0]
+		}
+		writeHelp(stdout, topic)
 		return ExitOK
 	case "version", "--version":
 		_, _ = fmt.Fprintf(stdout, "ssotrace %s (commit %s, built %s)\n", info.Version, info.Commit, info.Date)
@@ -129,16 +96,33 @@ func looksLikeFile(arg string) bool {
 	return strings.EqualFold(filepath.Ext(arg), ".har") || strings.ContainsAny(arg, `/\`)
 }
 
+// diagnoseFlags are diagnose's options. They are defined in their own
+// function so tests can check them against the help page.
+type diagnoseFlags struct {
+	format, idpCert, jwksFile, fetchJWKSURL, spEntityID *string
+	noColor                                             *bool
+	skew                                                *time.Duration
+	maxSize                                             *byteSize
+}
+
+func defineDiagnoseFlags(fs *flag.FlagSet) diagnoseFlags {
+	return diagnoseFlags{
+		format:       fs.String("format", "text", "output format: text, json, or markdown"),
+		noColor:      fs.Bool("no-color", false, "disable colored output"),
+		skew:         fs.Duration("clock-skew", diagnose.DefaultClockSkew, "how far apart IdP and SP clocks may be, e.g. 90s or 5m"),
+		idpCert:      fs.String("idp-cert", "", "PEM file with the IdP signing certificate(s) you trust"),
+		jwksFile:     fs.String("jwks", "", "JWK Set file with the IdP's public token signing keys"),
+		fetchJWKSURL: fs.String("fetch-jwks", "", "URL of the IdP's JWK Set to download (the only network call ssotrace makes)"),
+		spEntityID:   fs.String("sp-entity-id", "", "the SP's entity ID, for checking IdP-initiated logins"),
+		maxSize:      addMaxSizeFlag(fs),
+	}
+}
+
 func runDiagnose(args []string, stdout, stderr io.Writer, info BuildInfo) int {
 	fs := newFlagSet("diagnose")
-	format := fs.String("format", "text", "output format: text, json, or markdown")
-	noColor := fs.Bool("no-color", false, "disable colored output")
-	skew := fs.Duration("clock-skew", diagnose.DefaultClockSkew, "how far apart IdP and SP clocks may be, e.g. 90s or 5m")
-	idpCert := fs.String("idp-cert", "", "PEM file with the IdP signing certificate(s) you trust")
-	jwksFile := fs.String("jwks", "", "JWK Set file with the IdP's public token signing keys")
-	fetchJWKSURL := fs.String("fetch-jwks", "", "URL of the IdP's JWK Set to download (the only network call ssotrace makes)")
-	spEntityID := fs.String("sp-entity-id", "", "the SP's entity ID, for checking IdP-initiated logins")
-	maxSize := addMaxSizeFlag(fs)
+	fl := defineDiagnoseFlags(fs)
+	format, noColor, skew, idpCert := fl.format, fl.noColor, fl.skew, fl.idpCert
+	jwksFile, fetchJWKSURL, spEntityID, maxSize := fl.jwksFile, fl.fetchJWKSURL, fl.spEntityID, fl.maxSize
 
 	pos, code, done := parse(fs, args, stdout, stderr)
 	if done {
@@ -226,12 +210,25 @@ func runDiagnose(args []string, stdout, stderr io.Writer, info BuildInfo) int {
 	return ExitOK
 }
 
+type redactFlags struct {
+	out               *string
+	force, keepBodies *bool
+	maxSize           *byteSize
+}
+
+func defineRedactFlags(fs *flag.FlagSet) redactFlags {
+	return redactFlags{
+		out:        fs.String("o", "", "path for the redacted HAR (default: next to the input, as <name>.redacted.har)"),
+		force:      fs.Bool("force", false, "replace the output file if it already exists"),
+		keepBodies: fs.Bool("keep-bodies", false, "keep response bodies (the leak scan still runs)"),
+		maxSize:    addMaxSizeFlag(fs),
+	}
+}
+
 func runRedact(args []string, stdout, stderr io.Writer, info BuildInfo) int {
 	fs := newFlagSet("redact")
-	out := fs.String("o", "", "path for the redacted HAR (default: next to the input, as <name>.redacted.har)")
-	force := fs.Bool("force", false, "replace the output file if it already exists")
-	keepBodies := fs.Bool("keep-bodies", false, "keep response bodies (the leak scan still runs)")
-	maxSize := addMaxSizeFlag(fs)
+	fl := defineRedactFlags(fs)
+	out, force, keepBodies, maxSize := fl.out, fl.force, fl.keepBodies, fl.maxSize
 
 	pos, code, done := parse(fs, args, stdout, stderr)
 	if done {
@@ -257,11 +254,24 @@ func runRedact(args []string, stdout, stderr io.Writer, info BuildInfo) int {
 	return writeRedacted(h, pos[0], *out, *force, *keepBodies, info.Version, stdout, stderr)
 }
 
+type scanFlags struct {
+	format  *string
+	noColor *bool
+	maxSize *byteSize
+}
+
+func defineScanFlags(fs *flag.FlagSet) scanFlags {
+	return scanFlags{
+		format:  fs.String("format", "text", "output format: text or json"),
+		noColor: fs.Bool("no-color", false, "disable colored output"),
+		maxSize: addMaxSizeFlag(fs),
+	}
+}
+
 func runScan(args []string, stdout, stderr io.Writer, info BuildInfo) int {
 	fs := newFlagSet("scan")
-	format := fs.String("format", "text", "output format: text or json")
-	noColor := fs.Bool("no-color", false, "disable colored output")
-	maxSize := addMaxSizeFlag(fs)
+	fl := defineScanFlags(fs)
+	format, noColor, maxSize := fl.format, fl.noColor, fl.maxSize
 
 	pos, code, done := parse(fs, args, stdout, stderr)
 	if done {
@@ -339,7 +349,7 @@ func parse(fs *flag.FlagSet, args []string, stdout, stderr io.Writer) (pos []str
 	pos, err := parseInterspersed(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
 		// The user asked for help, so it is normal output, not an error.
-		writeUsage(stdout)
+		writeHelp(stdout, fs.Name())
 		return nil, ExitOK, true
 	}
 	if err != nil {
@@ -397,10 +407,17 @@ func samePath(a, b string) bool {
 }
 
 // usageError reports a mistake in the command line: the problem, then one
-// line saying where to find help. The full usage text is left out on
+// line saying where to find help. Messages about one command start with its
+// name ("redact: ..."), and the help line then points at that command. The full usage text is left out on
 // purpose: printed after the error, it scrolls the error off the screen.
 func usageError(stderr io.Writer, msg string) int {
-	_, _ = fmt.Fprintf(stderr, "ssotrace: %s\nRun 'ssotrace help' to see every command and option.\n", msg)
+	help := "Run 'ssotrace help' to see every command."
+	if cmd, _, ok := strings.Cut(msg, ":"); ok {
+		if _, known := pages[cmd]; known {
+			help = "Run 'ssotrace " + cmd + " --help' to see its options."
+		}
+	}
+	_, _ = fmt.Fprintf(stderr, "ssotrace: %s\n%s\n", msg, help)
 	return ExitUsage
 }
 
@@ -442,10 +459,6 @@ func editDistance(a, b string) int {
 		}
 	}
 	return row[len(rb)]
-}
-
-func writeUsage(w io.Writer) {
-	_, _ = io.WriteString(w, usageText)
 }
 
 // useColor decides whether text output gets ANSI colors. Color is for
