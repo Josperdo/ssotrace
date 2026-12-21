@@ -1,0 +1,41 @@
+name: Vulnerability scan
+
+# CI scans only when code changes, but new vulnerabilities are published
+# all the time, including in Go itself. This scan runs every week on the
+# code as it is, so a newly found problem shows up even when nothing was
+# pushed. A failed run emails the repository owner. It can also be started
+# by hand from the Actions tab.
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC; off the hour, when GitHub is busiest
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each Go module is scanned on its own: govulncheck ./... stops at
+        # module boundaries, so the root scan never sees the lab.
+        module: [".", "lab/sp", "lab/oidcrun"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          # The lab modules use only the standard library, so they have no
+          # go.sum for the module cache to be keyed on.
+          cache: false
+
+      - name: govulncheck
+        working-directory: ${{ matrix.module }}
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          govulncheck ./...
