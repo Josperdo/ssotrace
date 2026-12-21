@@ -62,7 +62,7 @@ func ScanText(w io.Writer, file string, leaks []redact.Leak, opts TextOptions) e
 	}
 
 	t.line("")
-	t.line(t.style(ansiBold, "→ ") + "Make a shareable copy with: ssotrace redact " + clean(file) + " -o " + clean(redactedName(file)))
+	t.line(t.style(ansiBold, "→ ") + "Make a shareable copy with: ssotrace redact " + clean(file) + " (writes " + clean(redact.OutputName(file)) + ")")
 	return flush(bw, "scan")
 }
 
@@ -88,14 +88,6 @@ func ScanJSON(w io.Writer, file, version string, leaks []redact.Leak) error {
 		return fmt.Errorf("write json scan: %w", err)
 	}
 	return nil
-}
-
-// redactedName suggests an output name: login.har → login.redacted.har.
-func redactedName(file string) string {
-	if strings.HasSuffix(strings.ToLower(file), ".har") {
-		return file[:len(file)-4] + ".redacted.har"
-	}
-	return file + ".redacted.har"
 }
 
 func flush(bw *bufio.Writer, what string) error {

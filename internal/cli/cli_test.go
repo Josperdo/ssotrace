@@ -195,12 +195,6 @@ func TestRun(t *testing.T) {
 			wantStderr: `invalid size "512MB"`,
 		},
 		{
-			name:       "redact missing -o",
-			args:       []string{"redact", validHAR},
-			wantCode:   ExitUsage,
-			wantStderr: "-o <out.har> is required",
-		},
-		{
 			name:       "redact refuses to overwrite input",
 			args:       []string{"redact", "in.har", "-o", "./in.har"},
 			wantCode:   ExitUsage,
@@ -489,7 +483,7 @@ func TestScanFindsSecrets(t *testing.T) {
 		t.Fatalf("exit %d, want %d (stderr %q)", code, ExitFail, stderr.String())
 	}
 	out := stdout.String()
-	for _, want := range []string{"secrets found", "SignatureValue", "NameID", "ssotrace redact login.har -o login.redacted.har"} {
+	for _, want := range []string{"secrets found", "SignatureValue", "NameID", "ssotrace redact login.har (writes login.redacted.har)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
@@ -551,6 +545,21 @@ func TestRedactEndToEnd(t *testing.T) {
 	if code, _, errOut := run(in, "-o", out, "--force"); code != ExitOK {
 		t.Errorf("rerun with --force: exit %d, stderr %q", code, errOut)
 	}
+	// Without -o: the default name, next to the input, under the same
+	// rules. It already exists from the runs above, so --force is needed.
+	if code, _, errOut := run(in); code != ExitUsage || !strings.Contains(errOut, "--force") {
+		t.Errorf("default output already exists: exit %d, stderr %q", code, errOut)
+	}
+	if err := os.Remove(out); err != nil {
+		t.Fatal(err)
+	}
+	if code, stdOut, errOut := run(in); code != ExitOK || !strings.Contains(stdOut, out) {
+		t.Errorf("default output: exit %d, stdout %q, stderr %q", code, stdOut, errOut)
+	}
+	if _, err := os.Stat(out); err != nil {
+		t.Errorf("default output not written next to the input: %v", err)
+	}
+
 	// Never the input, even with --force.
 	if code, _, _ := run(in, "-o", in, "--force"); code != ExitUsage {
 		t.Errorf("redact onto the input: exit %d", code)

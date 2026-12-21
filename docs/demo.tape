@@ -29,7 +29,7 @@ Sleep 400ms
 Enter
 Sleep 4s
 
-Type "clear && ssotrace redact broken-login.har -o shareable.har && ssotrace scan shareable.har"
+Type "clear && ssotrace redact broken-login.har && ssotrace scan broken-login.redacted.har"
 Sleep 400ms
 Enter
 Sleep 4s

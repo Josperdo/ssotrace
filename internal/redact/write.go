@@ -5,11 +5,26 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // ErrOutputExists means the output file exists and replacing it was not
 // requested.
 var ErrOutputExists = errors.New("output file already exists")
+
+// OutputName is where redact writes when no output is named: next to the
+// input, with ".redacted" before the extension (login.har becomes
+// login.redacted.har). The name says what the file is, and keeping it in
+// the input's folder means it ends up where the user will look for it.
+func OutputName(in string) string {
+	ext := filepath.Ext(in)
+	if !strings.EqualFold(ext, ".har") {
+		// Keep any other extension in the name, so login.json does not
+		// become login.redacted.har and look like a different capture.
+		return in + ".redacted.har"
+	}
+	return strings.TrimSuffix(in, ext) + ".redacted.har"
+}
 
 // WriteFile writes data to out with 0600 permissions, atomically: it writes
 // a temporary file in the same directory and renames it into place, so a

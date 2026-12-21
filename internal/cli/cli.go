@@ -50,12 +50,15 @@ Usage:
   ssotrace diagnose <file.har> [--format text|json|markdown] [--no-color] [--max-size SIZE]
                     [--clock-skew DURATION] [--idp-cert FILE] [--sp-entity-id ID]
                     [--jwks FILE] [--fetch-jwks URL]
-  ssotrace redact   <file.har> -o <out.har> [--force] [--keep-bodies] [--max-size SIZE]
+  ssotrace redact   <file.har> [-o out.har] [--force] [--keep-bodies] [--max-size SIZE]
   ssotrace scan     <file.har> [--format text|json] [--no-color] [--max-size SIZE]
   ssotrace version
   ssotrace help
 
 Options:
+  -o FILE                  where redact writes; the default is <name>.redacted.har
+                           next to the input. An existing file is replaced only
+                           with --force
   --format FORMAT          text (default), json for scripts, or markdown for tickets
   --no-color               plain text output; colors are only used on a terminal,
                            and NO_COLOR=1 also turns them off
@@ -221,7 +224,7 @@ func runDiagnose(args []string, stdout, stderr io.Writer, info BuildInfo) int {
 
 func runRedact(args []string, stdout, stderr io.Writer, info BuildInfo) int {
 	fs := newFlagSet("redact")
-	out := fs.String("o", "", "path for the redacted HAR (required)")
+	out := fs.String("o", "", "path for the redacted HAR (default: next to the input, as <name>.redacted.har)")
 	force := fs.Bool("force", false, "replace the output file if it already exists")
 	keepBodies := fs.Bool("keep-bodies", false, "keep response bodies (the leak scan still runs)")
 	maxSize := addMaxSizeFlag(fs)
@@ -234,7 +237,7 @@ func runRedact(args []string, stdout, stderr io.Writer, info BuildInfo) int {
 		return code
 	}
 	if *out == "" {
-		return usageError(stderr, "redact: -o <out.har> is required")
+		*out = redact.OutputName(pos[0])
 	}
 	// The input file is evidence; overwriting it would destroy the only
 	// unredacted copy. This catches the obvious case before any work is

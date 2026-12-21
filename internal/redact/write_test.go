@@ -112,3 +112,20 @@ func checkOwnerOnly(t *testing.T, path string) {
 		t.Errorf("permissions = %o, want 600", perm)
 	}
 }
+
+func TestOutputName(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"login.har", "login.redacted.har"},
+		{"LOGIN.HAR", "LOGIN.redacted.har"},
+		{filepath.Join("captures", "login.har"), filepath.Join("captures", "login.redacted.har")},
+		{"my.login.har", "my.login.redacted.har"},
+		{"login.json", "login.json.redacted.har"},
+		{"login", "login.redacted.har"},
+		{"login.redacted.har", "login.redacted.redacted.har"}, // never the input's own name
+	}
+	for _, tt := range tests {
+		if got := OutputName(tt.in); got != tt.want {
+			t.Errorf("OutputName(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}

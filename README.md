@@ -50,7 +50,7 @@ ssotrace login.har
 ssotrace scan login.har
 
 # 3. Make a copy that is safe to attach to a ticket.
-ssotrace redact login.har -o login.redacted.har
+ssotrace redact login.har    # writes login.redacted.har
 ```
 
 `ssotrace login.har` is short for `ssotrace diagnose login.har`. It exits `1` when it finds a failure, so it also works in scripts and CI. Add `--format markdown` to paste the result into a ticket.
@@ -62,7 +62,7 @@ ssotrace <file.har>             same as: ssotrace diagnose <file.har>
 ssotrace diagnose <file.har> [--format text|json|markdown] [--no-color] [--max-size SIZE]
                   [--clock-skew DURATION] [--idp-cert FILE] [--sp-entity-id ID]
                   [--jwks FILE] [--fetch-jwks URL]
-ssotrace redact   <file.har> -o <out.har> [--force] [--keep-bodies] [--max-size SIZE]
+ssotrace redact   <file.har> [-o out.har] [--force] [--keep-bodies] [--max-size SIZE]
 ssotrace scan     <file.har> [--format text|json] [--no-color] [--max-size SIZE]
 ssotrace version
 ssotrace help
@@ -82,7 +82,7 @@ Output is plain text for people by default, grouped by login attempt with proble
 
 `ssotrace scan file.har` lists the secrets in a capture (session cookies, credential headers, tokens and authorization codes, passwords, SAML signatures and user identities, email addresses) without changing it, showing each only as a short preview or a length. It exits `1` if it finds any, so a script can refuse to attach the file.
 
-`ssotrace redact file.har -o file.redacted.har` writes a copy that is safe to share and still diagnoses the same way:
+`ssotrace redact file.har` writes `file.redacted.har` next to it (choose another path with `-o`): a copy that is safe to share and still diagnoses the same way:
 
 - Cookies and headers keep their names and attributes; their values are removed.
 - Token and password parameters are removed. Authorization codes, `state`, and `nonce` are replaced with salted hashes, so a callback still matches its request and token call. Parameters that only describe the request (`client_id`, `scope`, standard `error` values) are kept.
