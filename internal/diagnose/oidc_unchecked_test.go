@@ -134,3 +134,26 @@ func TestHealthyOIDCLoginStaysClean(t *testing.T) {
 		}
 	}
 }
+
+func TestOIDC013MissingIDToken(t *testing.T) {
+	noIDToken := tokenAnswer(`{"access_token":"opaque-at-0123456789","token_type":"Bearer","scope":"profile"}`)
+	plainOAuth := func(h *har.HAR) {
+		// The fixture asks for "openid profile"; drop openid.
+		r := &h.Log.Entries[0].Request
+		r.URL = strings.Replace(r.URL, "scope=openid+profile", "scope=profile", 1)
+		r.QueryString = nil
+	}
+	runOIDCCases(t, missingIDToken{}, []oidcCase{
+		{name: "id token issued", want: []string{"pass ID token issued"}},
+		{name: "openid asked, no id token", edit: noIDToken, want: []string{"fail No ID token in the token response"}},
+		{name: "plain oauth needs none", edit: noIDToken, har: plainOAuth},
+		{name: "unreadable id token is OIDC010's", edit: tokenAnswer(tokenBody("not-a-jwt")), want: []string{"pass ID token issued"}},
+		{name: "refused call is OIDC007's", edit: func(o *testutil.OIDCLoginOptions) { o.TokenStatus, o.TokenBody = 400, `{"error":"invalid_grant"}` }},
+		{name: "no token step", har: keep(2)},
+	})
+
+	f := only(t, missingIDToken{}, oidcCtx(t, oidcCase{edit: noIDToken}))
+	if evidence(f, "Granted scope") != "profile" || evidence(f, "Requested scope") != "openid profile" {
+		t.Errorf("scope evidence = %+v", f.Evidence)
+	}
+}

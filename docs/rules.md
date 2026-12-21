@@ -475,3 +475,16 @@ Common causes:
 
 How to fix:
 If the sign-in fails, check the application's server logs for the token request, or the browser's console for a browser app. If the body is missing, capture and export again with response content.
+
+### OIDC013 — No ID token in the token response
+Severity: FAIL
+
+What it means:
+The authorization request asked for OpenID Connect (its `scope` includes `openid`), and the token request succeeded with an access token, but the answer has no `id_token`. OpenID Connect requires one there, and client libraries stop with an error such as "id_token not present". When the token response lists the scopes it granted, the finding shows them next to the requested ones.
+
+Common causes:
+- The IdP client is set up for plain OAuth 2.0, or is not allowed the `openid` scope, so the IdP dropped it.
+- The application asks for `openid` from an authorization server that does not support OpenID Connect.
+
+How to fix:
+Allow OpenID Connect and the `openid` scope for this client in the IdP, or, if the application only needs OAuth 2.0, stop it asking for `openid`.

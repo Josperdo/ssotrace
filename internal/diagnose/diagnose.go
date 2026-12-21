@@ -200,6 +200,7 @@ func DefaultRules() (*Registry, error) {
 		unreadableToken{},
 		unansweredAuthorization{},
 		tokenStepNotVisible{},
+		missingIDToken{},
 	} {
 		if err := reg.Register(r); err != nil {
 			return nil, fmt.Errorf("default rules: %w", err)

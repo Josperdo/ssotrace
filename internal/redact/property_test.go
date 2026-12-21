@@ -268,6 +268,9 @@ func TestRedactionPreservesOIDCDiagnosis(t *testing.T) {
 		"token response is not labeled JSON": {har: func(h *har.HAR) {
 			h.Log.Entries[len(h.Log.Entries)-1].Response.Content.MimeType = "text/plain"
 		}},
+		"no id token issued": {edit: func(o *testutil.OIDCLoginOptions) {
+			o.TokenBody = `{"access_token":"opaque-at-0123456789","token_type":"Bearer"}`
+		}},
 		"token response not saved": {har: func(h *har.HAR) {
 			h.Log.Entries[len(h.Log.Entries)-1].Response.Content = har.Content{}
 		}},
