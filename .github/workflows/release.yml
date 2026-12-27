@@ -13,6 +13,11 @@ jobs:
     permissions:
       # Create the GitHub release and upload its assets.
       contents: write
+      # Build provenance (last step): id-token lets the job prove to
+      # Sigstore which workflow, repository, and commit it is, and
+      # attestations lets it store the signed record on GitHub.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,3 +55,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
+      # Signed build provenance for every file in checksums.txt: anyone can
+      # check that an archive was built by this workflow, from this
+      # repository, at the tagged commit, with
+      #   gh attestation verify <archive> --repo Josperdo/ssotrace
+      # No keys to manage: GitHub and Sigstore sign with the job's identity.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt

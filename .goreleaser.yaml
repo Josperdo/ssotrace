@@ -29,10 +29,23 @@ archives:
       - goos: windows
         formats: [zip]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    # Owner and dates are fixed for every file in the archive. Otherwise the
+    # archive records whoever built it (a CI runner's user) and each file's
+    # date on that disk, and the same tag would not give the same archive.
+    builds_info:
+      owner: root
+      group: root
+      mtime: "{{ .CommitDate }}"
     files:
-      - LICENSE
-      - README.md
-      - SECURITY.md
+      - src: LICENSE
+        info: &fixedinfo
+          owner: root
+          group: root
+          mtime: "{{ .CommitDate }}"
+      - src: README.md
+        info: *fixedinfo
+      - src: SECURITY.md
+        info: *fixedinfo
 
 checksum:
   name_template: checksums.txt
@@ -44,12 +57,20 @@ sboms:
   - artifacts: archive
 
 changelog:
-  sort: asc
+  # No sort: git log order, newest first. ("asc" sorts by message text.)
+  # Short hashes, which GitHub turns into links to each commit.
+  abbrev: 7
   filters:
+    # Leave out what does not change ssotrace for its users. "^Bump " is
+    # Dependabot's dependency updates (capital B); a hand-written "bump Go
+    # ... to fix vulnerabilities" stays, because users should know.
     exclude:
       - "^docs:"
       - "^test:"
       - "^chore:"
+      - "^Bump "
+      - "^Merge pull request"
+      - "^Initial commit$"
 
 # A Homebrew cask in Josperdo/homebrew-tap, so `brew install
 # josperdo/tap/ssotrace` works. Casks are Homebrew's format for prebuilt
@@ -75,11 +96,16 @@ homebrew_casks:
     # quarantined, which makes macOS refuse to run it. Clearing the flag on
     # this one binary is the standard approach for unsigned open-source
     # tools: whoever runs `brew install` has already chosen to trust the tap.
+    #
+    # The body is Homebrew's install-steps language, not Ruby: only step
+    # calls such as `run` with literal arguments, guarded by `on_macos`.
+    # {{ .StagedPath }} becomes Homebrew's own token for the install folder.
+    # Ruby here (if/system_command/#{staged_path}) makes the cask unreadable.
     hooks:
       post:
         install_steps: |
-          if OS.mac?
-            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/ssotrace"]
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/ssotrace"]
           end
 
 release:
@@ -87,6 +113,6 @@ release:
     owner: Josperdo
     name: ssotrace
   footer: |
-    **Verify a download:** `sha256sum -c checksums.txt --ignore-missing`
+    **Verify a download:** `sha256sum -c checksums.txt --ignore-missing`, and check it was built by this repository's release workflow with `gh attestation verify <archive> --repo Josperdo/ssotrace`
 
     **Never share an unredacted HAR file.** Run `ssotrace redact` first.
