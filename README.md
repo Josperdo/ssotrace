@@ -76,7 +76,7 @@ By default a valid signature proves only that a message was not altered after si
 
 OIDC ID tokens are decoded, but their signatures are checked only when you supply the IdP's public keys: `--jwks keys.json` reads a saved key set, and `--fetch-jwks URL` downloads it from the IdP's `jwks_uri` (listed in `{issuer}/.well-known/openid-configuration`). `--fetch-jwks` is the only network request ssotrace ever makes; it goes only to the URL you type and requires https (plain http only for `localhost`).
 
-Output is plain text for people by default, grouped by login attempt with problems first. Use `--format markdown` to paste into a ticket, or `--format json` for scripts (it carries `"schema_version": 1` and every check, including passes). Colors are used only on a terminal; `--no-color` or `NO_COLOR=1` turns them off.
+Output is plain text for people by default, grouped by login attempt with problems first. Use `--format markdown` to paste into a ticket, or `--format json` for scripts (it carries `"schema_version": 1` and every check, including passes). No format shows the user's identity: a NameID, attribute values, or an ID token's `sub` appear only as their length. Colors are used only on a terminal; `--no-color` or `NO_COLOR=1` turns them off.
 
 ### Sharing a HAR safely
 

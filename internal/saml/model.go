@@ -78,9 +78,14 @@ type Subject struct {
 }
 
 // NameID is the user identifier the IdP chose.
+//
+// Value is often an email address, so output shows only ValueHidden, its
+// length: a JSON report gets pasted into tickets, and whether a NameID was
+// present and in which format is the diagnostic part, not who it names.
 type NameID struct {
-	Value  string `json:"value"`
-	Format string `json:"format,omitempty"`
+	Value       string `json:"-"`
+	ValueHidden string `json:"value_hidden,omitempty"`
+	Format      string `json:"format,omitempty"`
 }
 
 // SubjectConfirmation is one way to confirm the subject. Browser SSO uses
@@ -112,10 +117,15 @@ type AuthnStatement struct {
 }
 
 // Attribute is one user attribute released by the IdP.
+//
+// Values describe the user (email, name, employee ID, groups), so output
+// shows only ValuesHidden, each value's length. Which attributes were
+// released, by name, is what diagnosis needs.
 type Attribute struct {
 	Name         string   `json:"name"`
 	FriendlyName string   `json:"friendly_name,omitempty"`
-	Values       []string `json:"values"`
+	Values       []string `json:"-"`
+	ValuesHidden []string `json:"values_hidden"`
 }
 
 // Signature describes an enveloped XML signature and whether it verified.
@@ -150,6 +160,8 @@ type Certificate struct {
 	SHA256       string `json:"sha256"` // fingerprint, as admin consoles show it
 	SelfSigned   bool   `json:"self_signed"`
 	PublicKeyAlg string `json:"public_key_algorithm"`
+	// KeyBits is the RSA modulus or ECDSA curve size; 0 for other keys.
+	KeyBits int `json:"key_bits,omitempty"`
 	// ValidityAtCapture compares the certificate's dates with the HAR
 	// timestamp of the message: one of the Validity* constants.
 	ValidityAtCapture string `json:"validity_at_capture"`

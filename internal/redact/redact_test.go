@@ -288,3 +288,18 @@ func TestRedactScrubsKeptFields(t *testing.T) {
 		t.Errorf("URL = %q, want host kept and the email in the path masked", got)
 	}
 }
+
+// TestRedactReplacesURLsThatNoLongerParse: scrubbing a JWT-shaped host
+// leaves "https://[redacted]/", which does not parse, and the leak scan
+// reports a URL it cannot parse. The redactor must replace such a URL
+// whole, or redaction would refuse to write the file.
+func TestRedactReplacesURLsThatNoLongerParse(t *testing.T) {
+	e := testutil.GetEntry(t, "https://"+fakeJWT+"/cb?state=s", testutil.RefTime, 200)
+	out := redacted(t, testutil.NewHAR(e), Options{})
+	if leaks := Scan(out); len(leaks) != 0 {
+		t.Fatalf("leaks after redaction: %+v", leaks)
+	}
+	if got := out.Log.Entries[0].Request.URL; got != Redacted {
+		t.Errorf("URL = %q, want %q", got, Redacted)
+	}
+}

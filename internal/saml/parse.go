@@ -137,6 +137,9 @@ func parseAssertion(el *etree.Element) Assertion {
 	if subj := child(el, nsAssertion, "Subject"); subj != nil {
 		nid := child(subj, nsAssertion, "NameID")
 		a.Subject.NameID = NameID{Value: text(nid), Format: attr(nid, "Format")}
+		if v := a.Subject.NameID.Value; v != "" {
+			a.Subject.NameID.ValueHidden = secret.Hidden(v)
+		}
 		for _, sc := range children(subj, nsAssertion, "SubjectConfirmation") {
 			data := child(sc, nsAssertion, "SubjectConfirmationData")
 			a.Subject.Confirmations = append(a.Subject.Confirmations, SubjectConfirmation{
@@ -180,9 +183,11 @@ func parseAssertion(el *etree.Element) Assertion {
 				Name:         attr(at, "Name"),
 				FriendlyName: attr(at, "FriendlyName"),
 				Values:       []string{},
+				ValuesHidden: []string{},
 			}
 			for _, v := range children(at, nsAssertion, "AttributeValue") {
 				attrib.Values = append(attrib.Values, text(v))
+				attrib.ValuesHidden = append(attrib.ValuesHidden, secret.Hidden(text(v)))
 			}
 			a.Attributes = append(a.Attributes, attrib)
 		}

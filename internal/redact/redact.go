@@ -165,16 +165,24 @@ func (r *redactor) url(raw string) (string, []har.NameValue) {
 	u.Opaque = r.scrub(u.Opaque)
 	query, pairs := r.query(u.RawQuery, true)
 	u.RawQuery = query
+	frag := ""
 	if u.Fragment != "" {
 		// Implicit-flow tokens arrive in the fragment as a query string.
-		frag, _ := r.query(u.Fragment, false)
+		frag, _ = r.query(u.Fragment, false)
 		u.Fragment, u.RawFragment = "", ""
-		if frag != "" {
-			// Set via the raw form so the already-encoded pairs are kept.
-			return u.String() + "#" + frag, pairs
-		}
 	}
-	return u.String(), pairs
+	out := u.String()
+	if frag != "" {
+		// Appended in raw form so the already-encoded pairs are kept.
+		out += "#" + frag
+	}
+	// Scrubbing can leave a URL that no longer parses, such as a host that
+	// was JWT-shaped becoming "[redacted]". The leak scan reports a URL it
+	// cannot parse, so such a URL is replaced whole instead.
+	if _, err := url.Parse(out); err != nil {
+		return Redacted, pairs
+	}
+	return out, pairs
 }
 
 // query redacts an encoded name=value list, keeping the original order

@@ -3,6 +3,7 @@ package redact
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,9 +85,38 @@ func WriteFile(out, in string, data []byte, force bool) error {
 	if err := os.Chmod(tmpName, 0o600); err != nil {
 		return fmt.Errorf("set output permissions: %w", err)
 	}
-	if err := os.Rename(tmpName, out); err != nil {
-		return fmt.Errorf("move output into place: %w", err)
+	if err := place(tmpName, out, force); err != nil {
+		return err
 	}
 	done = true
+	return nil
+}
+
+// place moves the finished temporary file to out.
+//
+// Without force it must never replace a file. The check at the top of
+// WriteFile is not enough on its own: a file created at out between that
+// check and a rename would be replaced without a word. os.Link closes the
+// gap, because creating a link fails if the name is already taken, in the
+// same step that claims it. Some file systems (FAT, exFAT, some network
+// shares) have no hard links; there the earlier check is the best
+// available, and rename is used.
+func place(tmp, out string, force bool) error {
+	if !force {
+		err := os.Link(tmp, out)
+		switch {
+		case err == nil:
+			// out and tmp now name the same file; drop the temporary name.
+			// If that fails, the output is still complete and correct.
+			_ = os.Remove(tmp)
+			return nil
+		case errors.Is(err, fs.ErrExist):
+			return fmt.Errorf("%s: %w; use --force to replace it", out, ErrOutputExists)
+		}
+		// No hard links here: fall through to rename.
+	}
+	if err := os.Rename(tmp, out); err != nil {
+		return fmt.Errorf("move output into place: %w", err)
+	}
 	return nil
 }

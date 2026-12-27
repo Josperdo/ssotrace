@@ -2,6 +2,7 @@ package saml
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -297,5 +298,38 @@ func TestParseStatusAndKinds(t *testing.T) {
 	// The right local name in the wrong namespace is not SAML.
 	if _, err := Parse([]byte(`<samlp:Response xmlns:samlp="urn:example:not-saml"/>`), testutil.RefTime); err == nil {
 		t.Error("wrong namespace accepted")
+	}
+}
+
+// TestIdentityHiddenInJSON: JSON reports get pasted into tickets, so the
+// user's identity (NameID, attribute values) serializes as its length
+// only. The raw values stay in memory, where rules read them.
+func TestIdentityHiddenInJSON(t *testing.T) {
+	raw := []byte(`<samlp:Response xmlns:samlp="` + nsProtocol + `" xmlns:saml="` + nsAssertion + `" ID="_r" Version="2.0">` +
+		`<saml:Assertion ID="_a" Version="2.0">` +
+		`<saml:Subject><saml:NameID>alice@example.com</saml:NameID></saml:Subject>` +
+		`<saml:AttributeStatement><saml:Attribute Name="email">` +
+		`<saml:AttributeValue>alice@example.com</saml:AttributeValue><saml:AttributeValue>Alice Example</saml:AttributeValue>` +
+		`</saml:Attribute></saml:AttributeStatement></saml:Assertion></samlp:Response>`)
+	m, err := Parse(raw, time.Time{})
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	a := m.Response.Assertions[0]
+	if a.Subject.NameID.Value != "alice@example.com" || a.Subject.NameID.ValueHidden != "[hidden] (17 chars)" {
+		t.Errorf("NameID = %+v", a.Subject.NameID)
+	}
+	if got := a.Attributes[0].ValuesHidden; len(got) != 2 || got[0] != "[hidden] (17 chars)" || got[1] != "[hidden] (13 chars)" {
+		t.Errorf("attribute values hidden = %v", got)
+	}
+
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"alice", "Alice"} {
+		if bytes.Contains(b, []byte(s)) {
+			t.Errorf("JSON contains %q: %s", s, b)
+		}
 	}
 }

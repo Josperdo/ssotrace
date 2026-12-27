@@ -126,6 +126,25 @@ func (invalidSignature) Check(ctx Context) []Finding {
 			})
 			continue
 		}
+		if c := p.sig.Certificate; p.sig.Error == saml.ErrKeyTooSmall && c != nil {
+			out = append(out, Finding{
+				RuleID:   "SAML008",
+				Flow:     flowRef(p.flow),
+				Severity: Fail,
+				Title:    p.label + " is signed with a key too small to trust",
+				Detail: fmt.Sprintf("The certificate in the %s signature holds a %d-bit RSA key. "+
+					"Keys that small can be broken, so a signature made with one proves nothing. "+
+					"ssotrace does not check it, and current SPs refuse it.", p.label, c.KeyBits),
+				Fix: "Have the IdP sign with a new RSA key of at least 2048 bits, then give the SP the new certificate.",
+				Evidence: []Evidence{
+					{Label: p.label, Value: where(p.msg)},
+					{Label: "Key size", Value: fmt.Sprintf("%d-bit RSA (minimum %d)", c.KeyBits, saml.MinRSABits)},
+					{Label: "Certificate subject", Value: c.Subject},
+					{Label: "Certificate SHA-256", Value: c.SHA256},
+				},
+			})
+			continue
+		}
 		f := Finding{
 			RuleID:   "SAML008",
 			Flow:     flowRef(p.flow),

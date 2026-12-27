@@ -2,6 +2,7 @@ package oidc
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -147,5 +148,24 @@ func TestParseRedacted(t *testing.T) {
 	}
 	if v := tok.Verify(&KeySet{Keys: []Key{{ID: "key-1"}}}); v.Status != Unchecked || !strings.Contains(v.Reason, "redacted") {
 		t.Errorf("Verify = %+v, want unchecked because redacted", v)
+	}
+}
+
+// TestClaimsJSONHidesSubject: sub names the user, so it serializes as its
+// length only. Rules can still read the raw value.
+func TestClaimsJSONHidesSubject(t *testing.T) {
+	got, err := Parse(token(rs256, `{"iss":"https://idp.example.com","sub":"alice@example.com"}`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if got.Claims.Subject != "alice@example.com" || got.Claims.SubjectHidden != "[hidden] (17 chars)" {
+		t.Errorf("claims = %+v", got.Claims)
+	}
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "alice") {
+		t.Errorf("JSON contains the subject: %s", b)
 	}
 }

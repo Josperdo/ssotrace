@@ -55,18 +55,30 @@ var passwordParam = regexp.MustCompile(`(?i)pass|pwd|secret`)
 
 // credHeader matches header names that carry credentials. Authorization
 // and Proxy-Authorization are the standard ones; the rest are common
-// conventions for API keys and CSRF tokens.
-var credHeader = regexp.MustCompile(`(?i)^(proxy-)?authorization$|token|secret|api-?key|x-csrf|x-xsrf|session`)
+// conventions for API keys (X-Api-Key, Ocp-Apim-Subscription-Key),
+// X-Auth-* schemes, and CSRF tokens.
+var credHeader = regexp.MustCompile(`(?i)^(proxy-)?authorization$|token|secret|api-?key|-key$|^x-auth|x-csrf|x-xsrf|session`)
+
+// jwtStart is how a base64url segment that decodes to a JSON object
+// begins. Most tokens start {" (eyJ), but a header written with spaces or
+// line breaks after the brace starts "{ " (eyA), "{\n" (ewo), "{\r" (ew0),
+// or "{\t" (ewk), and a scanner that knew only eyJ would miss those.
+const jwtStart = `e(?:yJ|yA|wo|w0|wk)`
 
 var (
 	// A JWT is three base64url segments; the first two decode to JSON
-	// objects, which is why they start with "eyJ" ("{\"").
-	jwtPattern = regexp.MustCompile(`eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.([A-Za-z0-9_-]*)`)
+	// objects (see jwtStart).
+	jwtPattern = regexp.MustCompile(jwtStart + `[A-Za-z0-9_-]{5,}\.` + jwtStart + `[A-Za-z0-9_-]{5,}\.([A-Za-z0-9_-]*)`)
 	// A deliberately loose email pattern: over-matching is fine for a
 	// leak scanner, missing an address is not.
 	emailPattern = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
-	// Token fields in JSON bodies, as token endpoints return them.
-	jsonTokenField = regexp.MustCompile(`"(access_token|id_token|refresh_token|client_secret|password|code|device_code)"\s*:\s*"([^"]+)"`)
+	// A string field in a JSON body. Its name is then checked against
+	// tokenParams, the same list used for URL and form parameters.
+	jsonStringField = regexp.MustCompile(`"([A-Za-z_]+)"\s*:\s*"([^"]+)"`)
+	// One field of a multipart/form-data body: its name from the
+	// Content-Disposition line, then, after any other part headers and a
+	// blank line, the first line of its value.
+	multipartField = regexp.MustCompile(`(?i)content-disposition:[^\r\n]*\bname="([^"]*)"[^\r\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n([^\r\n]*)`)
 )
 
 // Scan reports every secret it can find in h. It is used twice: by
@@ -194,14 +206,22 @@ func (s *scanner) cookieHeader(where, v string) {
 // url checks a URL's query string and fragment (implicit-flow tokens
 // arrive in the fragment), then searches the whole URL, unescaped, for
 // JWTs and email addresses.
+//
+// The query and fragment are cut out of the string directly rather than
+// taken from url.Parse, because Parse rejects the whole URL over one bad
+// escape anywhere in it, and a scanner that gave up then would call a URL
+// holding a token clean. Parse is still used for the user:password@ part;
+// if it fails, the URL cannot be shown to be safe, so it is reported.
 func (s *scanner) url(where, raw string) {
-	u, err := url.Parse(raw)
-	if err == nil {
-		s.params(where+" query", u.RawQuery, true)
-		s.params(where+" fragment", u.Fragment, true)
-		if u.User != nil {
-			s.add(KindPassword, where+" (user info)", u.User.String())
-		}
+	rest, fragment, _ := strings.Cut(raw, "#")
+	_, query, _ := strings.Cut(rest, "?")
+	s.params(where+" query", query, true)
+	s.params(where+" fragment", fragment, true)
+
+	if u, err := url.Parse(raw); err != nil {
+		s.add(KindUnreadable, where+" (could not be parsed)", raw)
+	} else if u.User != nil {
+		s.add(KindPassword, where+" (user info)", u.User.String())
 	}
 	if un, err := url.QueryUnescape(raw); err == nil {
 		raw = un
@@ -210,24 +230,23 @@ func (s *scanner) url(where, raw string) {
 }
 
 // params checks name=value pairs from a query string, fragment, or form.
+//
+// It splits the pairs itself instead of calling url.ParseQuery, which
+// returns an error for a ";" separator or a bad "%" escape. Skipping the
+// list on that error would hide every token in it, so each pair is read on
+// its own, ";" counts as a separator too (some servers treat it as one),
+// and a pair that cannot be decoded is reported rather than skipped.
 func (s *scanner) params(where, encoded string, inURL bool) {
-	if encoded == "" {
-		return
-	}
-	vals, err := url.ParseQuery(encoded)
-	if err != nil {
-		// Fragments are not always name=value lists; nothing to check then.
-		return
-	}
-	names := make([]string, 0, len(vals))
-	for n := range vals {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		for _, v := range vals[name] {
-			s.param(where, name, v, inURL)
+	pairs := strings.FieldsFunc(encoded, func(r rune) bool { return r == '&' || r == ';' })
+	for _, kv := range pairs {
+		name, v, _ := strings.Cut(kv, "=")
+		name, err1 := url.QueryUnescape(name)
+		v, err2 := url.QueryUnescape(v)
+		if err1 != nil || err2 != nil {
+			s.add(KindUnreadable, where+" (a parameter could not be decoded)", kv)
+			continue
 		}
+		s.param(where, name, v, inURL)
 	}
 }
 
@@ -314,13 +333,25 @@ func (s *scanner) responseBody(c *har.Content) {
 	s.body("response body", string(b))
 }
 
-// body searches a whole body: JSON token fields and auto-submitting SAML
-// forms first, then the generic JWT and email search.
+// body searches a whole body: JSON token fields, multipart form fields,
+// and auto-submitting SAML forms first, then the generic JWT and email
+// search.
 func (s *scanner) body(where, text string) {
-	for _, m := range jsonTokenField.FindAllStringSubmatch(text, -1) {
-		if !isRedacted(m[2]) {
-			s.add(KindToken, where+" field "+m[1], m[2])
+	for _, m := range jsonStringField.FindAllStringSubmatch(text, -1) {
+		name, v := m[1], m[2]
+		switch {
+		case isRedacted(v):
+		case tokenParams[name]:
+			s.add(KindToken, where+" field "+name, v)
+		case name == "password":
+			// Only the exact name: JSON bodies are often page scripts, full
+			// of labels like "passwordHint":"Enter your password".
+			s.add(KindPassword, where+" field "+name, v)
 		}
+	}
+	// Multipart fields are form fields, so they get the form rules.
+	for _, m := range multipartField.FindAllStringSubmatch(text, -1) {
+		s.param(where+" multipart field", m[1], m[2], false)
 	}
 	if strings.Contains(text, "SAMLResponse") || strings.Contains(text, "SAMLRequest") {
 		s.add(KindSAML, where+" (contains a SAML message)", text)

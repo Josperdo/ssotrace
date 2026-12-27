@@ -123,6 +123,7 @@ func TestRedactionPreservesDiagnosis(t *testing.T) {
 		}
 	}
 
+	weak := testutil.WeakKeyResponse(t, 512, testutil.DefaultResponseOptions())
 	scenarios := map[string]scenario{
 		"clean sp-initiated login": {},
 		"unsigned assertion":       {resp: func(o *testutil.ResponseOptions) { o.SignAssertion = false }},
@@ -131,10 +132,11 @@ func TestRedactionPreservesDiagnosis(t *testing.T) {
 		"tampered signature": {mutate: func(b []byte) []byte {
 			return bytes.Replace(b, []byte("alice@example.com"), []byte("mallory@example.com"), 1)
 		}},
-		"sha-1 signature":     {resp: func(o *testutil.ResponseOptions) { o.SHA1 = true }},
-		"expired certificate": {idp: testutil.NewKeyPairValid(t, "old-idp.example.com", ref.AddDate(-2, 0, 0), ref.AddDate(0, 0, -3))},
-		"wrong audience":      {resp: func(o *testutil.ResponseOptions) { o.Audience = "urn:example:other-app" }},
-		"wrong destination":   {resp: func(o *testutil.ResponseOptions) { o.Destination = "http://app.example.org/saml/acs" }},
+		"sha-1 signature":       {resp: func(o *testutil.ResponseOptions) { o.SHA1 = true }},
+		"signing key too small": {mutate: func([]byte) []byte { return weak }},
+		"expired certificate":   {idp: testutil.NewKeyPairValid(t, "old-idp.example.com", ref.AddDate(-2, 0, 0), ref.AddDate(0, 0, -3))},
+		"wrong audience":        {resp: func(o *testutil.ResponseOptions) { o.Audience = "urn:example:other-app" }},
+		"wrong destination":     {resp: func(o *testutil.ResponseOptions) { o.Destination = "http://app.example.org/saml/acs" }},
 		"idp refused the login": {resp: func(o *testutil.ResponseOptions) {
 			o.StatusCode = "urn:oasis:names:tc:SAML:2.0:status:Responder"
 			o.StatusSubCode = "urn:oasis:names:tc:SAML:2.0:status:RequestDenied"

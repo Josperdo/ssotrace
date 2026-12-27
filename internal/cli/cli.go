@@ -87,13 +87,17 @@ func Run(args []string, stdout, stderr io.Writer, info BuildInfo) int {
 // It judges only the spelling and never checks the disk. That way a mistyped
 // file name gets "file not found" instead of "unknown command", and the same
 // command line means the same thing in every directory.
+//
+// Any extension counts, not only .har: some tools save captures as .json,
+// and no command name contains a dot, so "login.json" cannot be a typo of
+// one.
 func looksLikeFile(arg string) bool {
 	// A flag can contain a path (--idp-cert=/tmp/idp.pem) but is not one.
 	if strings.HasPrefix(arg, "-") {
 		return false
 	}
 	// Both separators count on every OS: no command name contains either.
-	return strings.EqualFold(filepath.Ext(arg), ".har") || strings.ContainsAny(arg, `/\`)
+	return filepath.Ext(arg) != "" || strings.ContainsAny(arg, `/\`)
 }
 
 // diagnoseFlags are diagnose's options. They are defined in their own

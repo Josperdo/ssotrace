@@ -277,7 +277,8 @@ func TestLooksLikeFile(t *testing.T) {
 		{"./login.json", true},
 		{"captures/login", true},
 		{`C:\captures\login.json`, true},
-		{"login.json", false}, // no .har and no slash: could be anything
+		{"login.json", true}, // any extension: no command name has a dot
+		{"capture.txt", true},
 		{"diagnos", false},
 		{"har", false},
 		{"", false},
@@ -418,7 +419,9 @@ func TestDiagnoseJSONSAMLFlow(t *testing.T) {
 							Assertions []struct {
 								Verified bool
 								Subject  struct {
-									NameID struct{ Value string } `json:"name_id"`
+									NameID struct {
+										ValueHidden string `json:"value_hidden"`
+									} `json:"name_id"`
 								}
 							}
 						}
@@ -439,8 +442,12 @@ func TestDiagnoseJSONSAMLFlow(t *testing.T) {
 		t.Errorf("flow = %+v", f)
 	}
 	as := f.Response.Message.Response.Assertions
-	if len(as) != 1 || !as[0].Verified || as[0].Subject.NameID.Value != "alice@example.com" {
+	if len(as) != 1 || !as[0].Verified || as[0].Subject.NameID.ValueHidden != "[hidden] (17 chars)" {
 		t.Errorf("assertions = %+v", as)
+	}
+	// JSON reports get pasted into tickets: the user's identity is hidden.
+	if bytes.Contains(stdout.Bytes(), []byte("alice@example.com")) {
+		t.Error("JSON output contains the user's email address")
 	}
 }
 

@@ -2,6 +2,8 @@ package saml
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
@@ -17,6 +19,15 @@ import (
 // certificate to check it with. Some IdPs omit it on purpose and expect
 // the SP to already have it, so it is not evidence of tampering.
 const ErrNoEmbeddedCert = "signature carries no X509Certificate"
+
+// ErrKeyTooSmall is Signature.Error when the signing certificate holds an
+// RSA key under MinRSABits. Such a key can be broken, so the signature
+// would prove nothing even if it verified.
+const ErrKeyTooSmall = "signing key is too small to be trusted"
+
+// MinRSABits is the smallest RSA key Go's crypto/rsa verifies with; it
+// refuses anything smaller as insecure, as current SPs do.
+const MinRSABits = 1024
 
 // Markers ssotrace redact writes in place of a SignatureValue. They live
 // here, not in package redact, because the parser must recognize them and
@@ -61,6 +72,15 @@ func verify(el *etree.Element, at time.Time) (Signature, *etree.Element) {
 	}
 	sig.Certificate = describeCert(cert)
 	sig.Certificate.ValidityAtCapture = validityAt(cert, at)
+
+	// crypto/rsa refuses a key this small, and its error would reach the
+	// user as a bare "crypto/rsa" after safeSigError. Checked before the
+	// redaction markers below, so a redacted file reports the same thing:
+	// the certificate survives redaction, and so does this verdict.
+	if _, isRSA := cert.PublicKey.(*rsa.PublicKey); isRSA && sig.Certificate.KeyBits < MinRSABits {
+		sig.Error = ErrKeyTooSmall
+		return sig, nil
+	}
 
 	// A redacted signature has nothing left to verify. Checked after the
 	// certificate on purpose: a signature that had no certificate was
@@ -116,7 +136,7 @@ func embeddedCert(sigEl *etree.Element) (*x509.Certificate, error) {
 
 func describeCert(c *x509.Certificate) *Certificate {
 	sum := sha256.Sum256(c.Raw)
-	return &Certificate{
+	out := &Certificate{
 		Subject:      c.Subject.String(),
 		Issuer:       c.Issuer.String(),
 		NotBefore:    c.NotBefore.UTC().Format(time.RFC3339),
@@ -125,6 +145,13 @@ func describeCert(c *x509.Certificate) *Certificate {
 		SelfSigned:   bytes.Equal(c.RawSubject, c.RawIssuer),
 		PublicKeyAlg: c.PublicKeyAlgorithm.String(),
 	}
+	switch k := c.PublicKey.(type) {
+	case *rsa.PublicKey:
+		out.KeyBits = k.N.BitLen()
+	case *ecdsa.PublicKey:
+		out.KeyBits = k.Curve.Params().BitSize
+	}
+	return out
 }
 
 func validityAt(c *x509.Certificate, at time.Time) string {

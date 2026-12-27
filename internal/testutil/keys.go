@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
+	"os"
 	"testing"
 	"time"
 )
@@ -42,7 +43,34 @@ func NewKeyPair(t testing.TB, commonName string) *KeyPair {
 // expired, not-yet-valid, and soon-to-expire certificates.
 func NewKeyPairValid(t testing.TB, commonName string, notBefore, notAfter time.Time) *KeyPair {
 	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	return newKeyPair(t, commonName, notBefore, notAfter, 2048)
+}
+
+// WeakKeyResponse builds a Response signed with an RSA key of the given
+// size, for testing keys too small to trust. Go refuses to make or use an
+// RSA key under 1024 bits unless GODEBUG allows it, so the setting is on
+// only while the key is made and the message signed, then put back: the
+// code under test runs under Go's normal rules.
+func WeakKeyResponse(t testing.TB, bits int, o ResponseOptions) []byte {
+	t.Helper()
+	old, had := os.LookupEnv("GODEBUG")
+	if err := os.Setenv("GODEBUG", "rsa1024min=0"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if had {
+			_ = os.Setenv("GODEBUG", old)
+		} else {
+			_ = os.Unsetenv("GODEBUG")
+		}
+	}()
+	kp := newKeyPair(t, "weak-idp.example.com", RefTime.AddDate(-1, 0, 0), RefTime.AddDate(1, 0, 0), bits)
+	return Response(t, kp, o)
+}
+
+func newKeyPair(t testing.TB, commonName string, notBefore, notAfter time.Time, bits int) *KeyPair {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, bits)
 	if err != nil {
 		t.Fatalf("generate RSA key: %v", err)
 	}

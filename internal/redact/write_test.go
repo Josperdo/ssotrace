@@ -129,3 +129,52 @@ func TestOutputName(t *testing.T) {
 		}
 	}
 }
+
+// TestPlaceNeverReplacesWithoutForce covers the step WriteFile's own
+// "does it exist?" check cannot: a file that appears at the output path
+// after that check. Without --force it must survive untouched.
+func TestPlaceNeverReplacesWithoutForce(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	read := func(p string) string {
+		b, err := os.ReadFile(p) //nolint:gosec // a test file in t.TempDir
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	out := write("out.har", "someone else's file")
+	tmp := write(".tmp1", "redacted")
+	if err := place(tmp, out, false); !errors.Is(err, ErrOutputExists) {
+		t.Fatalf("place over an existing file: err = %v, want ErrOutputExists", err)
+	}
+	if got := read(out); got != "someone else's file" {
+		t.Errorf("existing file was replaced: %q", got)
+	}
+
+	if err := place(tmp, out, true); err != nil {
+		t.Fatalf("place with force: %v", err)
+	}
+	if got := read(out); got != "redacted" {
+		t.Errorf("with force, out = %q, want the new content", got)
+	}
+
+	fresh := filepath.Join(dir, "fresh.har")
+	tmp2 := write(".tmp2", "redacted")
+	if err := place(tmp2, fresh, false); err != nil {
+		t.Fatalf("place to a new name: %v", err)
+	}
+	if got := read(fresh); got != "redacted" {
+		t.Errorf("new file = %q", got)
+	}
+	if _, err := os.Stat(tmp2); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("temporary file left behind: %v", err)
+	}
+}

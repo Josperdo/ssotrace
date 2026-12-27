@@ -336,6 +336,19 @@ func TestSAML008NoEmbeddedCert(t *testing.T) {
 	}
 }
 
+// TestSAML008WeakKey: a key under 1024 bits gets its own FAIL that names
+// the problem, not "invalid" with a bare "crypto/rsa" from the validator.
+func TestSAML008WeakKey(t *testing.T) {
+	weak := testutil.WeakKeyResponse(t, 512, testutil.DefaultResponseOptions())
+	f := only(t, invalidSignature{}, samlCtx(t, login{mutate: func([]byte) []byte { return weak }}))
+	if f.Severity != Fail || !strings.Contains(f.Title, "too small") {
+		t.Errorf("finding = %+v", f)
+	}
+	if got := evidence(f, "Key size"); got != "512-bit RSA (minimum 1024)" {
+		t.Errorf("key size evidence = %q", got)
+	}
+}
+
 // TestSAML002SPEntityIDFlag: --sp-entity-id lets IdP-initiated logins be
 // checked, and overrides what the capture suggests.
 func TestSAML002SPEntityIDFlag(t *testing.T) {

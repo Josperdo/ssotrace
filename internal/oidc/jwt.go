@@ -8,6 +8,8 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"github.com/Josperdo/ssotrace/internal/secret"
 )
 
 // MaxJWTLen bounds the length of a token Parse will look at. Real ID and
@@ -57,13 +59,17 @@ type Header struct {
 // are ignored: they are either application data or personal data, and
 // neither explains a failed login.
 type Claims struct {
-	Issuer    string     `json:"iss,omitempty"`
-	Subject   string     `json:"sub,omitempty"`
-	Audience  []string   `json:"aud,omitempty"` // always a list; a single string is normalized
-	AZP       string     `json:"azp,omitempty"` // authorized party: the client the token was issued to
-	Expires   *time.Time `json:"exp,omitempty"`
-	NotBefore *time.Time `json:"nbf,omitempty"`
-	IssuedAt  *time.Time `json:"iat,omitempty"`
+	Issuer string `json:"iss,omitempty"`
+	// Subject identifies the user, so output shows only SubjectHidden, its
+	// length. A JSON report gets pasted into tickets; whether a sub was
+	// present is the diagnostic part, not who it names.
+	Subject       string     `json:"-"`
+	SubjectHidden string     `json:"sub_hidden,omitempty"`
+	Audience      []string   `json:"aud,omitempty"` // always a list; a single string is normalized
+	AZP           string     `json:"azp,omitempty"` // authorized party: the client the token was issued to
+	Expires       *time.Time `json:"exp,omitempty"`
+	NotBefore     *time.Time `json:"nbf,omitempty"`
+	IssuedAt      *time.Time `json:"iat,omitempty"`
 
 	// Nonce is compared by rules but never serialized: it ties a token to
 	// one browser session, and the comparison result is what users need.
@@ -175,6 +181,9 @@ func unmarshalObject(data []byte, v any) error {
 
 func normalize(w wireClaims) (Claims, error) {
 	c := Claims{Issuer: w.Iss, Subject: w.Sub, AZP: w.AZP, Nonce: w.Nonce}
+	if w.Sub != "" {
+		c.SubjectHidden = secret.Hidden(w.Sub)
+	}
 
 	aud, err := audience(w.Aud)
 	if err != nil {
