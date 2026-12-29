@@ -18,7 +18,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macos-15-intel, not macos-latest: GitHub's Apple Silicon pool has been
+        # too short on machines to start jobs (cancelled after 15 minutes with
+        # no steps). ssotrace is pure Go with no cgo, so what this job tests is
+        # macOS itself (file system, permissions, links), which is the same on
+        # Intel. Switch back to macos-latest once that is fixed: this Intel
+        # image is retired in fall 2027.
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
